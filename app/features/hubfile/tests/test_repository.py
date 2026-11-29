@@ -1,6 +1,7 @@
 """Repository-level tests for hubfile — hubfile repositories against the DB."""
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.features.auth.models import User
@@ -125,3 +126,22 @@ def test_download_record_lookup_distinguishes_anonymous_records(test_app, clean_
         # Deleting a record with a non-maximal id lowers the total: it is a real row count, not MAX(id).
         assert repo.delete(owned.id) is True
         assert repo.total_hubfile_downloads() == 1
+
+
+def test_hubfile_must_belong_to_a_dataset_or_feature_model(test_app, clean_database):
+    with test_app.app_context():
+        db.session.add(Hubfile(name="orphan.csv", checksum="checksum", size=1))
+
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+
+
+def test_hubfile_cannot_belong_to_both_a_dataset_and_feature_model(test_app, clean_database):
+    with test_app.app_context():
+        _, dataset, hubfile = _make_hubfile()
+        hubfile.dataset_id = dataset.id
+
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()

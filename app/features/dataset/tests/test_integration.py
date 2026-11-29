@@ -4,18 +4,23 @@ Covers the HTML routes (list / DOI landing page / unsynchronized view / temp
 file endpoints) as well as the ``/api/v1/datasets`` REST resource.
 """
 
+import hashlib
 import io
+import os
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
 from app.features.auth.repositories import UserRepository
-from app.features.dataset.models import PublicationType
+from app.features.dataset.models import DataSet, PublicationType
 from app.features.dataset.repositories import DataSetRepository, DOIMappingRepository, DSMetaDataRepository
 from app.features.featuremodel.repositories import FeatureModelRepository, FMMetaDataRepository
 from app.features.hubfile.repositories import HubfileRepository
+from app.features.hubfile.services import HubfileService
 
 pytestmark = pytest.mark.integration
+CSV_EXAMPLE = Path(__file__).resolve().parents[4] / "docs" / "datasets" / "examples" / "valid-videogames.csv"
 
 
 def _signup(test_client, email="owner@example.com", password="ownerpass"):
@@ -154,7 +159,7 @@ def test_upload_dataset_rejects_a_form_that_fails_validation(test_client):
     assert "desc" in errors
 
 
-def test_temp_file_upload_rejects_anything_that_is_not_uvl(test_client, monkeypatch, tmp_path):
+def test_temp_file_upload_rejects_anything_that_is_not_csv(test_client, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     _signup(test_client)
 
@@ -165,21 +170,37 @@ def test_temp_file_upload_rejects_anything_that_is_not_uvl(test_client, monkeypa
     )
 
     assert response.status_code == 400
-    assert response.get_json()["message"] == "No valid file"
+    assert response.get_json()["message"] == "No valid CSV file"
 
 
-def test_temp_uvl_file_can_be_uploaded_and_then_deleted(test_client, monkeypatch, tmp_path):
+def test_temp_file_upload_requires_a_file(test_client, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     _signup(test_client)
 
+    response = test_client.post("/dataset/file/upload", data={})
+
+    assert response.status_code == 400
+    assert response.get_json()["message"] == "No valid CSV file"
+
+
+def test_temp_csv_file_can_be_uploaded_and_then_deleted(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    content = CSV_EXAMPLE.read_bytes()
+
     upload = test_client.post(
         "/dataset/file/upload",
-        data={"file": (io.BytesIO(b"features\n\tRoot\n"), "model.uvl")},
+        data={"file": (io.BytesIO(content), "../../game data.csv")},
         content_type="multipart/form-data",
     )
     assert upload.status_code == 200
     filename = upload.get_json()["filename"]
-    assert filename == "model.uvl"
+    assert filename == "game_data.csv"
+
+    with test_client.application.app_context():
+        user = UserRepository().get_by_email("owner@example.com")
+        temp_path = Path(user.temp_folder()) / filename
+        assert temp_path.read_bytes() == content
 
     deleted = test_client.post("/dataset/file/delete", json={"file": filename})
     assert deleted.status_code == 200
@@ -189,6 +210,337 @@ def test_temp_uvl_file_can_be_uploaded_and_then_deleted(test_client, monkeypatch
     missing = test_client.post("/dataset/file/delete", json={"file": filename})
     assert missing.status_code == 404
     assert missing.get_json()["error"] == "Error: File not found"
+
+
+def test_temp_file_delete_rejects_paths(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+
+    response = test_client.post("/dataset/file/delete", json={"file": "../outside.csv"})
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "Error: invalid filename"
+
+
+def test_create_dataset_stores_and_associates_uploaded_csv(
+    test_client, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    owner_id = _signup(test_client)
+    content = CSV_EXAMPLE.read_bytes()
+    first_upload = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(content), "games.csv")},
+        content_type="multipart/form-data",
+    )
+    assert first_upload.status_code == 200
+    collision = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(content), "games.csv")},
+        content_type="multipart/form-data",
+    )
+    assert collision.status_code == 200
+    assert collision.get_json()["filename"] == "games_1.csv"
+    deleted_collision = test_client.post("/dataset/file/delete", json={"file": "games_1.csv"})
+    assert deleted_collision.status_code == 200
+
+    uploaded = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(content), "games.csv")},
+        content_type="multipart/form-data",
+    )
+    assert uploaded.status_code == 200
+    filename = uploaded.get_json()["filename"]
+    assert filename == "games_1.csv"
+    zenodo_uploads = []
+    monkeypatch.setattr(
+        "app.features.zenodo.services.ZenodoService.create_new_deposition",
+        lambda self, dataset: {"conceptrecid": "concept-1", "id": 41},
+    )
+    monkeypatch.setattr(
+        "app.features.zenodo.services.ZenodoService",
+        "upload_hubfile",
+        lambda self, dataset, deposition_id, hubfile, user=None: zenodo_uploads.append(
+            (deposition_id, hubfile.name, user.id)
+        ),
+    )
+    monkeypatch.setattr("app.features.zenodo.services.ZenodoService.publish_deposition", lambda self, id: {})
+    monkeypatch.setattr(
+        "app.features.zenodo.services.ZenodoService.get_doi",
+        lambda self, id: "10.5281/zenodo.41",
+    )
+
+    response = test_client.post(
+        "/dataset/upload",
+        data={
+            "title": "Video games dataset",
+            "desc": "Synthetic video games dataset",
+            "publication_type": "none",
+            "files-0": filename,
+        },
+    )
+
+    assert response.status_code == 200
+    with test_client.application.app_context():
+        dataset = DataSet.query.filter_by(user_id=owner_id).one()
+        assert dataset.feature_models == []
+        assert len(dataset.hubfiles) == 1
+        hubfile = dataset.hubfiles[0]
+        assert hubfile.name == "games_1.csv"
+        assert hubfile.dataset_id == dataset.id
+        assert hubfile.feature_model_id is None
+        assert hubfile.size == len(content)
+        assert hubfile.checksum == hashlib.md5(content).hexdigest()
+        final_path = tmp_path / "uploads" / f"user_{owner_id}" / f"dataset_{dataset.id}" / filename
+        assert final_path.read_bytes() == content
+        assert dataset.files() == [hubfile]
+        assert Path(HubfileService().get_path_by_hubfile(hubfile)) == final_path
+        assert zenodo_uploads == [(41, "games_1.csv", owner_id)]
+        assert dataset.ds_meta_data.dataset_doi == "10.5281/zenodo.41"
+        user = UserRepository().get_by_email("owner@example.com")
+        assert not Path(user.temp_folder()).exists()
+
+
+def test_create_dataset_rejects_missing_csv(test_client):
+    _signup(test_client)
+
+    response = test_client.post(
+        "/dataset/upload",
+        data={
+            "title": "Video games dataset",
+            "desc": "Synthetic video games dataset",
+            "publication_type": "none",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "files" in response.get_json()["message"]
+
+
+def test_create_dataset_rejects_a_tampered_file_path(test_client):
+    owner_id = _signup(test_client)
+
+    response = test_client.post(
+        "/dataset/upload",
+        data={
+            "title": "Invalid path dataset",
+            "desc": "Synthetic video games dataset",
+            "publication_type": "none",
+            "files-0": "../../outside.csv",
+        },
+    )
+
+    assert response.status_code == 400
+    with test_client.application.app_context():
+        assert DataSet.query.filter_by(user_id=owner_id).count() == 0
+
+
+def test_create_dataset_rolls_back_when_final_storage_fails(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    owner_id = _signup(test_client)
+    filename = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(CSV_EXAMPLE.read_bytes()), "games.csv")},
+        content_type="multipart/form-data",
+    ).get_json()["filename"]
+
+    def fail_replace(_source, _destination):
+        raise OSError("disk unavailable")
+
+    monkeypatch.setattr("app.features.dataset.services.os.replace", fail_replace)
+    response = test_client.post(
+        "/dataset/upload",
+        data={
+            "title": "Failed dataset",
+            "desc": "Synthetic video games dataset",
+            "publication_type": "none",
+            "files-0": filename,
+        },
+    )
+
+    assert response.status_code == 500
+    assert response.get_json()["message"] == "Could not store dataset files"
+    with test_client.application.app_context():
+        assert DataSet.query.filter_by(user_id=owner_id).count() == 0
+        user = UserRepository().get_by_email("owner@example.com")
+        assert (Path(user.temp_folder()) / filename).exists()
+        user_uploads = tmp_path / "uploads" / f"user_{owner_id}"
+        assert not user_uploads.exists() or not list(user_uploads.iterdir())
+
+
+def test_create_dataset_cleans_published_files_when_a_later_file_fails(
+    test_client, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    owner_id = _signup(test_client)
+    content = CSV_EXAMPLE.read_bytes()
+    filenames = []
+    for name in ("games.csv", "sales.csv"):
+        response = test_client.post(
+            "/dataset/file/upload",
+            data={"file": (io.BytesIO(content), name)},
+            content_type="multipart/form-data",
+        )
+        assert response.status_code == 200
+        filenames.append(response.get_json()["filename"])
+
+    real_replace = os.replace
+    replace_count = 0
+
+    def fail_second_replace(source, destination):
+        nonlocal replace_count
+        replace_count += 1
+        if replace_count == 2:
+            raise OSError("second publish failed")
+        return real_replace(source, destination)
+
+    monkeypatch.setattr("app.features.dataset.services.os.replace", fail_second_replace)
+    response = test_client.post(
+        "/dataset/upload",
+        data={
+            "title": "Failed after one file",
+            "desc": "Synthetic video games dataset",
+            "publication_type": "none",
+            "files-0": filenames[0],
+            "files-1": filenames[1],
+        },
+    )
+
+    assert response.status_code == 500
+    with test_client.application.app_context():
+        assert DataSet.query.filter_by(user_id=owner_id).count() == 0
+        user = UserRepository().get_by_email("owner@example.com")
+        assert all((Path(user.temp_folder()) / filename).exists() for filename in filenames)
+        user_uploads = tmp_path / "uploads" / f"user_{owner_id}"
+        assert not user_uploads.exists() or not list(user_uploads.iterdir())
+
+
+def test_create_dataset_cleans_partially_written_staging_file(
+    test_client, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    owner_id = _signup(test_client)
+    content = CSV_EXAMPLE.read_bytes()
+    upload = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(content), "games.csv")},
+        content_type="multipart/form-data",
+    )
+    filename = upload.get_json()["filename"]
+
+    def write_partial_then_fail(source, destination, length=16 * 1024):
+        destination.write(source.read(8))
+        raise OSError("partial staging write")
+
+    monkeypatch.setattr("app.features.dataset.services.shutil.copyfileobj", write_partial_then_fail)
+    response = test_client.post(
+        "/dataset/upload",
+        data={
+            "title": "Failed partial staging",
+            "desc": "Synthetic video games dataset",
+            "publication_type": "none",
+            "files-0": filename,
+        },
+    )
+
+    assert response.status_code == 500
+    with test_client.application.app_context():
+        assert DataSet.query.filter_by(user_id=owner_id).count() == 0
+        user = UserRepository().get_by_email("owner@example.com")
+        assert (Path(user.temp_folder()) / filename).read_bytes() == content
+        user_uploads = tmp_path / "uploads" / f"user_{owner_id}"
+        assert not user_uploads.exists() or not list(user_uploads.iterdir())
+
+
+def test_create_dataset_keeps_temp_file_when_database_commit_fails(
+    test_client, monkeypatch, tmp_path
+):
+    from sqlalchemy.orm.scoping import scoped_session
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    owner_id = _signup(test_client)
+    content = CSV_EXAMPLE.read_bytes()
+    upload = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(content), "games.csv")},
+        content_type="multipart/form-data",
+    )
+    filename = upload.get_json()["filename"]
+
+    def fail_commit(_session):
+        raise RuntimeError("database commit failed")
+
+    monkeypatch.setattr(scoped_session, "commit", fail_commit)
+    response = test_client.post(
+        "/dataset/upload",
+        data={
+            "title": "Failed database commit",
+            "desc": "Synthetic video games dataset",
+            "publication_type": "none",
+            "files-0": filename,
+        },
+    )
+
+    assert response.status_code == 500
+    with test_client.application.app_context():
+        assert DataSet.query.filter_by(user_id=owner_id).count() == 0
+        user = UserRepository().get_by_email("owner@example.com")
+        assert (Path(user.temp_folder()) / filename).read_bytes() == content
+        user_uploads = tmp_path / "uploads" / f"user_{owner_id}"
+        assert not user_uploads.exists() or not list(user_uploads.iterdir())
+
+
+def test_create_dataset_keeps_files_when_commit_succeeds_but_raises(
+    test_client, monkeypatch, tmp_path
+):
+    from sqlalchemy.orm.scoping import scoped_session
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    owner_id = _signup(test_client)
+    content = CSV_EXAMPLE.read_bytes()
+    upload = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(content), "games.csv")},
+        content_type="multipart/form-data",
+    )
+    filename = upload.get_json()["filename"]
+    real_commit = scoped_session.commit
+    failed_once = False
+
+    def commit_then_raise(session):
+        nonlocal failed_once
+        real_commit(session)
+        if not failed_once:
+            failed_once = True
+            raise RuntimeError("commit acknowledgement failed")
+
+    monkeypatch.setattr(scoped_session, "commit", commit_then_raise)
+    monkeypatch.setattr("app.features.zenodo.services.ZenodoService.create_new_deposition", lambda self, dataset: {})
+    response = test_client.post(
+        "/dataset/upload",
+        data={
+            "title": "Committed despite error",
+            "desc": "Synthetic video games dataset",
+            "publication_type": "none",
+            "files-0": filename,
+        },
+    )
+
+    assert response.status_code == 200
+    with test_client.application.app_context():
+        dataset = DataSet.query.filter_by(user_id=owner_id).one()
+        hubfile = dataset.hubfiles[0]
+        final_path = tmp_path / "uploads" / f"user_{owner_id}" / f"dataset_{dataset.id}" / filename
+        assert hubfile.dataset_id == dataset.id
+        assert final_path.read_bytes() == content
+        user = UserRepository().get_by_email("owner@example.com")
+        assert not Path(user.temp_folder()).exists()
 
 
 def test_temp_file_delete_redirects_anonymous_visitors_to_login(test_client):

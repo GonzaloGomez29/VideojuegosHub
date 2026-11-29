@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from flask import request
+from sqlalchemy import CheckConstraint
 
 from app import db
 from app.features.auth.models import User
@@ -9,11 +10,20 @@ from app.features.dataset.models import DataSet
 
 class Hubfile(db.Model):
     __tablename__ = "file"
+    __table_args__ = (
+        CheckConstraint(
+            "(feature_model_id IS NOT NULL AND dataset_id IS NULL) "
+            "OR (feature_model_id IS NULL AND dataset_id IS NOT NULL)",
+            name="ck_file_exactly_one_parent",
+        ),
+    )
+
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), nullable=False)
     checksum = db.Column(db.String(120), nullable=False)
     size = db.Column(db.Integer, nullable=False)
-    feature_model_id = db.Column(db.Integer, db.ForeignKey("feature_model.id"), nullable=False)
+    feature_model_id = db.Column(db.Integer, db.ForeignKey("feature_model.id"), nullable=True)
+    dataset_id = db.Column(db.Integer, db.ForeignKey("data_set.id"), nullable=True)
 
     def get_formatted_size(self):
         from app.features.dataset.services import SizeService

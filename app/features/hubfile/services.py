@@ -1,6 +1,8 @@
+import ntpath
 import os
 
 from splent_framework.services.BaseService import BaseService
+from werkzeug.utils import secure_filename
 
 from app.features.auth.models import User
 from app.features.dataset.models import DataSet
@@ -18,16 +20,25 @@ class HubfileService(BaseService):
         self.hubfile_view_record_repository = HubfileViewRecordRepository()
         self.hubfile_download_record_repository = HubfileDownloadRecordRepository()
 
-    def get_owner_user_by_hubfile(self, hubfile: Hubfile) -> User:
+    def get_owner_user_by_hubfile(self, hubfile: Hubfile) -> User | None:
         return self.repository.get_owner_user_by_hubfile(hubfile)
 
-    def get_dataset_by_hubfile(self, hubfile: Hubfile) -> DataSet:
+    def get_dataset_by_hubfile(self, hubfile: Hubfile) -> DataSet | None:
         return self.repository.get_dataset_by_hubfile(hubfile)
 
     def get_path_by_hubfile(self, hubfile: Hubfile) -> str:
 
         hubfile_user = self.get_owner_user_by_hubfile(hubfile)
         hubfile_dataset = self.get_dataset_by_hubfile(hubfile)
+        if not hubfile_user or not hubfile_dataset:
+            raise ValueError("Hubfile must belong to a dataset")
+        if (
+            not hubfile.name
+            or os.path.basename(hubfile.name) != hubfile.name
+            or ntpath.basename(hubfile.name) != hubfile.name
+            or not secure_filename(hubfile.name)
+        ):
+            raise ValueError("Invalid hubfile name")
         working_dir = os.getenv("WORKING_DIR", "")
 
         path = os.path.join(

@@ -15,6 +15,7 @@ from app import db
 from app.features.auth.models import User
 from app.features.dataset.models import Author, DataSet, DSMetaData, PublicationType
 from app.features.featuremodel.models import FeatureModel, FMMetaData
+from app.features.hubfile.models import Hubfile
 from app.features.zenodo.services import ZenodoService
 
 pytestmark = pytest.mark.service
@@ -242,6 +243,37 @@ def test_upload_file_raises_when_zenodo_rejects_the_upload(test_app, clean_datab
                 service.upload_file(dataset, 42, feature_model, user=user)
 
         # The file handle is not leaked when the upload is rejected.
+        assert requests_mock.post.call_args[1]["files"]["file"].closed
+
+
+def test_upload_hubfile_posts_a_dataset_csv_without_feature_model_metadata(
+    test_app, clean_database, tmp_path, monkeypatch
+):
+    with test_app.app_context():
+        dataset = _create_dataset("csv-upload@example.com")
+        user = db.session.get(User, dataset.user_id)
+        hubfile = Hubfile(name="games_1.csv", checksum="checksum", size=18, dataset_id=dataset.id)
+        db.session.add(hubfile)
+        db.session.commit()
+
+        file_dir = tmp_path / f"user_{user.id}" / f"dataset_{dataset.id}"
+        file_dir.mkdir(parents=True)
+        (file_dir / "games_1.csv").write_bytes(b"title,developer\nGame,Studio\n")
+        monkeypatch.setattr("app.features.zenodo.services.uploads_folder_name", lambda: str(tmp_path))
+        service = ZenodoService()
+        sent = {}
+
+        def _capture_post(url, params=None, data=None, files=None):
+            sent["content"] = files["file"].read()
+            return _response(201, {"id": 100, "filename": "games_1.csv"})
+
+        with patch("app.features.zenodo.services.requests") as requests_mock:
+            requests_mock.post.side_effect = _capture_post
+            result = service.upload_hubfile(dataset, 42, hubfile, user=user)
+
+        assert result["filename"] == "games_1.csv"
+        assert requests_mock.post.call_args[1]["data"] == {"name": "games_1.csv"}
+        assert sent["content"] == b"title,developer\nGame,Studio\n"
         assert requests_mock.post.call_args[1]["files"]["file"].closed
 
 

@@ -35,11 +35,11 @@ def test_get_human_readable_size_picks_the_right_unit(size, expected):
 
 
 def test_calculate_checksum_and_size_matches_file_contents(tmp_path):
-    content = b"features\n\tRoot\n"
-    uvl = tmp_path / "model.uvl"
-    uvl.write_bytes(content)
+    content = b"title,developer\nGame,Studio\n"
+    csv_file = tmp_path / "games.csv"
+    csv_file.write_bytes(content)
 
-    checksum, size = calculate_checksum_and_size(str(uvl))
+    checksum, size = calculate_checksum_and_size(str(csv_file))
 
     assert checksum == hashlib.md5(content).hexdigest()
     assert size == len(content)
@@ -83,12 +83,26 @@ def test_files_and_sizes_are_aggregated_across_feature_models():
         feature_models=[
             SimpleNamespace(files=[SimpleNamespace(size=100), SimpleNamespace(size=200)]),
             SimpleNamespace(files=[SimpleNamespace(size=724)]),
-        ]
+        ],
+        hubfiles=[],
     )
+    dataset.files = lambda: DataSet.files(dataset)
 
     assert DataSet.get_files_count(dataset) == 3
     assert DataSet.get_file_total_size(dataset) == 1024
     assert len(DataSet.files(dataset)) == 3
+
+
+def test_dataset_files_include_directly_associated_files():
+    dataset = SimpleNamespace(
+        feature_models=[SimpleNamespace(files=[SimpleNamespace(size=100)])],
+        hubfiles=[SimpleNamespace(size=200)],
+    )
+    dataset.files = lambda: DataSet.files(dataset)
+
+    assert len(DataSet.files(dataset)) == 2
+    assert DataSet.get_files_count(dataset) == 2
+    assert DataSet.get_file_total_size(dataset) == 300
 
 
 def test_publication_type_none_is_the_documented_default_value():

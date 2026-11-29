@@ -119,16 +119,16 @@ def test_upload_page_offers_the_dataset_metadata_form():
         assert driver.find_element(By.NAME, "tags").is_displayed()
         assert driver.find_element(By.ID, "add_author").is_displayed()
 
-        # The UVL files are collected by a dropzone posting to the file
-        # endpoint, not by a plain file input.
+        # CSV files are collected by a Dropzone posting to the file endpoint.
         dropzone = driver.find_element(By.ID, "myDropzone")
         assert dropzone.get_attribute("action").endswith("/dataset/file/upload")
+        assert "CSV files" in driver.find_element(By.TAG_NAME, "body").text
 
         publication_type = Select(driver.find_element(By.NAME, "publication_type"))
         values = [option.get_attribute("value") for option in publication_type.options]
         assert "datamanagementplan" in values
 
-        # Uploading stays blocked until a UVL model has been dropped in.
+        # Uploading stays blocked until a CSV has been dropped in.
         assert not driver.find_element(By.ID, "upload_dataset").is_displayed()
         assert not driver.find_element(By.ID, "upload_button").is_enabled()
     finally:
