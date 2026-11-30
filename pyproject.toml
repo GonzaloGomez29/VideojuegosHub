@@ -65,3 +65,9 @@ markers = [
     "e2e: browser-driven end-to-end tests (requires the selenium grid)",
     "load: locust load tests (run via `rosemary locust`)",
 ]
+[tool.coverage.run]
+omit = [
+    "*/tests/*",
+    "*/locustfile.py",
+    "*/seeders.py",
+]
