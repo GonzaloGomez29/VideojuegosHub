@@ -171,9 +171,7 @@ def test_save_temp_file_disambiguates_repeated_filenames(test_app, clean_databas
         assert sorted(os.listdir(owner.temp_folder())) == ["model.csv", "model_1.csv", "model_2.csv"]
 
 
-def test_save_temp_file_does_not_overwrite_a_concurrent_collision(
-    test_app, clean_database, monkeypatch, tmp_path
-):
+def test_save_temp_file_does_not_overwrite_a_concurrent_collision(test_app, clean_database, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     with test_app.app_context():
         owner = _make_user("owner@example.com")

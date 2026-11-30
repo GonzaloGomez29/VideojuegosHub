@@ -136,9 +136,7 @@ class DataSetService(BaseService):
             self.repository.session.flush()
 
             working_dir = os.getenv("WORKING_DIR", "")
-            destination_dir = os.path.join(
-                working_dir, "uploads", f"user_{current_user.id}", f"dataset_{dataset.id}"
-            )
+            destination_dir = os.path.join(working_dir, "uploads", f"user_{current_user.id}", f"dataset_{dataset.id}")
             os.makedirs(destination_dir, exist_ok=True)
 
             for filename, source in sources:
@@ -151,9 +149,7 @@ class DataSetService(BaseService):
                     dataset_id=dataset.id,
                 )
 
-                descriptor, staged_path = tempfile.mkstemp(
-                    prefix=".csv-upload-", suffix=".part", dir=destination_dir
-                )
+                descriptor, staged_path = tempfile.mkstemp(prefix=".csv-upload-", suffix=".part", dir=destination_dir)
                 staged_files.append(staged_path)
                 with os.fdopen(descriptor, "wb") as staged_file, open(source, "rb") as source_file:
                     shutil.copyfileobj(source_file, staged_file)
@@ -234,9 +230,7 @@ class DataSetService(BaseService):
                 candidate = f"{base[: 120 - len(ext) - len(suffix)]}{suffix}{ext}"
                 target = os.path.join(temp_folder, candidate)
                 try:
-                    descriptor = os.open(
-                        target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
-                    )
+                    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 except FileExistsError:
                     collision_index += 1
                     continue

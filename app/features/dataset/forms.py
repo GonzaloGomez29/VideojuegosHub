@@ -41,6 +41,7 @@ class FeatureModelForm(FlaskForm):
 
     def get_authors(self):
         return [author.get_author() for author in self.authors]
+
     def get_fmmetadata(self):
         return {
             "uvl_filename": self.uvl_filename.data,

@@ -18,12 +18,7 @@ class HubfileRepository(BaseRepository):
         dataset = self.get_dataset_by_hubfile(hubfile)
         if dataset is None:
             return None
-        return (
-            db.session.query(User)
-            .join(DataSet)
-            .filter(DataSet.id == dataset.id)
-            .first()
-        )
+        return db.session.query(User).join(DataSet).filter(DataSet.id == dataset.id).first()
 
     def get_dataset_by_hubfile(self, hubfile: Hubfile) -> Optional[DataSet]:
         if hubfile.dataset_id is not None:

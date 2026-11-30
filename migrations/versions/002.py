@@ -4,9 +4,9 @@ Revision ID: 002
 Revises: 001
 Create Date: 2026-11-29
 """
-from alembic import op
-import sqlalchemy as sa
 
+import sqlalchemy as sa
+from alembic import op
 
 revision = "002"
 down_revision = "001"
@@ -16,9 +16,7 @@ depends_on = None
 
 def upgrade():
     connection = op.get_bind()
-    invalid_rows = connection.execute(
-        sa.text("SELECT COUNT(*) FROM file WHERE feature_model_id IS NULL")
-    ).scalar()
+    invalid_rows = connection.execute(sa.text("SELECT COUNT(*) FROM file WHERE feature_model_id IS NULL")).scalar()
     if invalid_rows:
         raise RuntimeError(
             f"Cannot enforce file association constraint: {invalid_rows} existing files have no feature model"

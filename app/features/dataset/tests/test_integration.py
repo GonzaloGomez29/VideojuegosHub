@@ -222,9 +222,7 @@ def test_temp_file_delete_rejects_paths(test_client, monkeypatch, tmp_path):
     assert response.get_json()["error"] == "Error: invalid filename"
 
 
-def test_create_dataset_stores_and_associates_uploaded_csv(
-    test_client, monkeypatch, tmp_path
-):
+def test_create_dataset_stores_and_associates_uploaded_csv(test_client, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
     owner_id = _signup(test_client)
@@ -370,9 +368,7 @@ def test_create_dataset_rolls_back_when_final_storage_fails(test_client, monkeyp
         assert not user_uploads.exists() or not list(user_uploads.iterdir())
 
 
-def test_create_dataset_cleans_published_files_when_a_later_file_fails(
-    test_client, monkeypatch, tmp_path
-):
+def test_create_dataset_cleans_published_files_when_a_later_file_fails(test_client, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
     owner_id = _signup(test_client)
@@ -418,9 +414,7 @@ def test_create_dataset_cleans_published_files_when_a_later_file_fails(
         assert not user_uploads.exists() or not list(user_uploads.iterdir())
 
 
-def test_create_dataset_cleans_partially_written_staging_file(
-    test_client, monkeypatch, tmp_path
-):
+def test_create_dataset_cleans_partially_written_staging_file(test_client, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
     owner_id = _signup(test_client)
@@ -456,9 +450,7 @@ def test_create_dataset_cleans_partially_written_staging_file(
         assert not user_uploads.exists() or not list(user_uploads.iterdir())
 
 
-def test_create_dataset_keeps_temp_file_when_database_commit_fails(
-    test_client, monkeypatch, tmp_path
-):
+def test_create_dataset_keeps_temp_file_when_database_commit_fails(test_client, monkeypatch, tmp_path):
     from sqlalchemy.orm.scoping import scoped_session
 
     monkeypatch.chdir(tmp_path)
@@ -495,9 +487,7 @@ def test_create_dataset_keeps_temp_file_when_database_commit_fails(
         assert not user_uploads.exists() or not list(user_uploads.iterdir())
 
 
-def test_create_dataset_keeps_files_when_commit_succeeds_but_raises(
-    test_client, monkeypatch, tmp_path
-):
+def test_create_dataset_keeps_files_when_commit_succeeds_but_raises(test_client, monkeypatch, tmp_path):
     from sqlalchemy.orm.scoping import scoped_session
 
     monkeypatch.chdir(tmp_path)
