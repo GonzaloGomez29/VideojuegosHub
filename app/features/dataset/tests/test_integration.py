@@ -257,8 +257,7 @@ def test_create_dataset_stores_and_associates_uploaded_csv(test_client, monkeypa
         lambda self, dataset: {"conceptrecid": "concept-1", "id": 41},
     )
     monkeypatch.setattr(
-        "app.features.zenodo.services.ZenodoService",
-        "upload_hubfile",
+        "app.features.zenodo.services.ZenodoService.upload_hubfile",
         lambda self, dataset, deposition_id, hubfile, user=None: zenodo_uploads.append(
             (deposition_id, hubfile.name, user.id)
         ),

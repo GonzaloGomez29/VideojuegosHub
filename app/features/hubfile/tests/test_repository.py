@@ -1,7 +1,7 @@
 """Repository-level tests for hubfile — hubfile repositories against the DB."""
 
 import pytest
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app import db
 from app.features.auth.models import User
@@ -132,9 +132,12 @@ def test_hubfile_must_belong_to_a_dataset_or_feature_model(test_app, clean_datab
     with test_app.app_context():
         db.session.add(Hubfile(name="orphan.csv", checksum="checksum", size=1))
 
-        with pytest.raises(IntegrityError):
-            db.session.commit()
-        db.session.rollback()
+        try:
+            with pytest.raises((IntegrityError, OperationalError)) as error:
+                db.session.commit()
+            assert "ck_file_exactly_one_parent" in str(error.value)
+        finally:
+            db.session.rollback()
 
 
 def test_hubfile_cannot_belong_to_both_a_dataset_and_feature_model(test_app, clean_database):
@@ -142,6 +145,9 @@ def test_hubfile_cannot_belong_to_both_a_dataset_and_feature_model(test_app, cle
         _, dataset, hubfile = _make_hubfile()
         hubfile.dataset_id = dataset.id
 
-        with pytest.raises(IntegrityError):
-            db.session.commit()
-        db.session.rollback()
+        try:
+            with pytest.raises((IntegrityError, OperationalError)) as error:
+                db.session.commit()
+            assert "ck_file_exactly_one_parent" in str(error.value)
+        finally:
+            db.session.rollback()
