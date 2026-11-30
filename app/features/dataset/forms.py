@@ -66,7 +66,7 @@ class DataSetForm(FlaskForm):
     dataset_doi = StringField("Dataset DOI", validators=[Optional(), URL()])
     tags = StringField("Tags (separated by commas)")
     authors = FieldList(FormField(AuthorForm))
-    feature_models = FieldList(FormField(FeatureModelForm), min_entries=1)
+    files = FieldList(StringField("CSV filename", validators=[DataRequired()]), min_entries=1)
 
     submit = SubmitField("Submit")
 
@@ -91,6 +91,3 @@ class DataSetForm(FlaskForm):
 
     def get_authors(self):
         return [author.get_author() for author in self.authors]
-
-    def get_feature_models(self):
-        return [fm.get_feature_model() for fm in self.feature_models]

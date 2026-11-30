@@ -7,9 +7,11 @@ from flask import Response, jsonify
 from flask_login import current_user
 from splent_framework.configuration.configuration import uploads_folder_name
 from splent_framework.services.BaseService import BaseService
+from werkzeug.utils import secure_filename
 
 from app.features.dataset.models import DataSet
 from app.features.featuremodel.models import FeatureModel
+from app.features.hubfile.models import Hubfile
 from app.features.zenodo.repositories import ZenodoRepository
 
 logger = logging.getLogger(__name__)
@@ -187,9 +189,18 @@ class ZenodoService(BaseService):
             dict: The response in JSON format with the details of the uploaded file.
         """
         uvl_filename = feature_model.fm_meta_data.uvl_filename
-        data = {"name": uvl_filename}
+        return self._upload_dataset_file(dataset, deposition_id, uvl_filename, user)
+
+    def upload_hubfile(self, dataset: DataSet, deposition_id: int, hubfile: Hubfile, user=None) -> dict:
+        """Upload a dataset-associated file without requiring feature-model metadata."""
+        if not hubfile.name or secure_filename(hubfile.name) != hubfile.name:
+            raise ValueError("Invalid dataset filename")
+        return self._upload_dataset_file(dataset, deposition_id, hubfile.name, user)
+
+    def _upload_dataset_file(self, dataset: DataSet, deposition_id: int, filename: str, user=None) -> dict:
+        data = {"name": filename}
         user_id = current_user.id if user is None else user.id
-        file_path = os.path.join(uploads_folder_name(), f"user_{str(user_id)}", f"dataset_{dataset.id}/", uvl_filename)
+        file_path = os.path.join(uploads_folder_name(), f"user_{str(user_id)}", f"dataset_{dataset.id}/", filename)
 
         publish_url = f"{self.ZENODO_API_URL}/{deposition_id}/files"
         with open(file_path, "rb") as file:

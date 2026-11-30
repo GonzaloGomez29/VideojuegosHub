@@ -2,13 +2,14 @@ import hashlib
 import logging
 import os
 import shutil
+import tempfile
 import uuid
 from typing import Optional
 
 from flask import request
 from splent_framework.services.BaseService import BaseService
+from werkzeug.utils import secure_filename
 
-from app.features.auth.services import AuthenticationService
 from app.features.dataset.models import DataSet, DSMetaData, DSViewRecord
 from app.features.dataset.repositories import (
     AuthorRepository,
@@ -18,7 +19,6 @@ from app.features.dataset.repositories import (
     DSMetaDataRepository,
     DSViewRecordRepository,
 )
-from app.features.featuremodel.repositories import FeatureModelRepository, FMMetaDataRepository
 from app.features.hubfile.repositories import (
     HubfileDownloadRecordRepository,
     HubfileRepository,
@@ -26,6 +26,20 @@ from app.features.hubfile.repositories import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class DatasetPersistenceError(RuntimeError):
+    """Raised when dataset records cannot be committed reliably."""
+
+
+def _remove_files(paths):
+    for path in paths:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            logger.exception("Could not remove temporary dataset file: %s", path)
 
 
 def calculate_checksum_and_size(file_path):
@@ -39,28 +53,13 @@ def calculate_checksum_and_size(file_path):
 class DataSetService(BaseService):
     def __init__(self):
         super().__init__(DataSetRepository())
-        self.feature_model_repository = FeatureModelRepository()
         self.author_repository = AuthorRepository()
         self.dsmetadata_repository = DSMetaDataRepository()
-        self.fmmetadata_repository = FMMetaDataRepository()
         self.dsdownloadrecord_repository = DSDownloadRecordRepository()
         self.hubfiledownloadrecord_repository = HubfileDownloadRecordRepository()
         self.hubfilerepository = HubfileRepository()
         self.dsviewrecord_repostory = DSViewRecordRepository()
         self.hubfileviewrecord_repository = HubfileViewRecordRepository()
-
-    def move_feature_models(self, dataset: DataSet):
-        current_user = AuthenticationService().get_authenticated_user()
-        source_dir = current_user.temp_folder()
-
-        working_dir = os.getenv("WORKING_DIR", "")
-        dest_dir = os.path.join(working_dir, "uploads", f"user_{current_user.id}", f"dataset_{dataset.id}")
-
-        os.makedirs(dest_dir, exist_ok=True)
-
-        for feature_model in dataset.feature_models:
-            uvl_filename = feature_model.fm_meta_data.uvl_filename
-            shutil.move(os.path.join(source_dir, uvl_filename), dest_dir)
 
     def get_synchronized(self, current_user_id: int) -> DataSet:
         return self.repository.get_synchronized(current_user_id)
@@ -90,87 +89,182 @@ class DataSetService(BaseService):
         return self.dsviewrecord_repostory.total_dataset_views()
 
     def create_from_form(self, form, current_user) -> DataSet:
+        filenames = form.files.data
+        if not filenames:
+            raise ValueError("At least one CSV file is required")
+
+        temp_dir = os.path.realpath(current_user.temp_folder())
+        sources = []
+        for filename in filenames:
+            if (
+                not filename
+                or secure_filename(filename) != filename
+                or len(filename) > 120
+                or os.path.splitext(filename)[1].lower() != ".csv"
+            ):
+                raise ValueError("Invalid CSV filename")
+            candidate = os.path.join(temp_dir, filename)
+            if os.path.islink(candidate):
+                raise ValueError(f"CSV file not found: {filename}")
+            source = os.path.realpath(candidate)
+            if os.path.commonpath([temp_dir, source]) != temp_dir or not os.path.isfile(source):
+                raise ValueError(f"CSV file not found: {filename}")
+            sources.append((filename, source))
+
+        if len({filename for filename, _ in sources}) != len(sources):
+            raise ValueError("Duplicate CSV filename")
+
         main_author = {
             "name": f"{current_user.profile.surname}, {current_user.profile.name}",
             "affiliation": current_user.profile.affiliation,
             "orcid": current_user.profile.orcid,
         }
+        staged_files = []
+        published_files = []
+        destination_dir = None
+        dataset = None
+        commit_started = False
         try:
             logger.info(f"Creating dsmetadata...: {form.get_dsmetadata()}")
-            dsmetadata = self.dsmetadata_repository.create(**form.get_dsmetadata())
+            dsmetadata = self.dsmetadata_repository.create(commit=False, **form.get_dsmetadata())
+            self.repository.session.flush()
             for author_data in [main_author] + form.get_authors():
                 author = self.author_repository.create(commit=False, ds_meta_data_id=dsmetadata.id, **author_data)
                 dsmetadata.authors.append(author)
 
             dataset = self.create(commit=False, user_id=current_user.id, ds_meta_data_id=dsmetadata.id)
+            self.repository.session.flush()
 
-            for feature_model in form.feature_models:
-                uvl_filename = feature_model.uvl_filename.data
-                fmmetadata = self.fmmetadata_repository.create(commit=False, **feature_model.get_fmmetadata())
-                for author_data in feature_model.get_authors():
-                    author = self.author_repository.create(commit=False, fm_meta_data_id=fmmetadata.id, **author_data)
-                    fmmetadata.authors.append(author)
+            working_dir = os.getenv("WORKING_DIR", "")
+            destination_dir = os.path.join(working_dir, "uploads", f"user_{current_user.id}", f"dataset_{dataset.id}")
+            os.makedirs(destination_dir, exist_ok=True)
 
-                fm = self.feature_model_repository.create(
-                    commit=False, data_set_id=dataset.id, fm_meta_data_id=fmmetadata.id
+            for filename, source in sources:
+                checksum, size = calculate_checksum_and_size(source)
+                self.hubfilerepository.create(
+                    commit=False,
+                    name=filename,
+                    checksum=checksum,
+                    size=size,
+                    dataset_id=dataset.id,
                 )
 
-                # associated files in feature model
-                file_path = os.path.join(current_user.temp_folder(), uvl_filename)
-                checksum, size = calculate_checksum_and_size(file_path)
+                descriptor, staged_path = tempfile.mkstemp(prefix=".csv-upload-", suffix=".part", dir=destination_dir)
+                staged_files.append(staged_path)
+                with os.fdopen(descriptor, "wb") as staged_file, open(source, "rb") as source_file:
+                    shutil.copyfileobj(source_file, staged_file)
+                staged_checksum, staged_size = calculate_checksum_and_size(staged_path)
+                if staged_checksum != checksum or staged_size != size:
+                    raise OSError(f"CSV content changed while storing {filename}")
 
-                file = self.hubfilerepository.create(
-                    commit=False, name=uvl_filename, checksum=checksum, size=size, feature_model_id=fm.id
-                )
-                fm.files.append(file)
+                destination = os.path.join(destination_dir, filename)
+                if os.path.lexists(destination):
+                    raise FileExistsError(f"Dataset file already exists: {filename}")
+                os.replace(staged_path, destination)
+                staged_files.remove(staged_path)
+                published_files.append(destination)
+
+            commit_started = True
             self.repository.session.commit()
         except Exception as exc:
-            logger.info(f"Exception creating dataset from form...: {exc}")
-            self.repository.session.rollback()
-            raise exc
+            rollback_succeeded = True
+            try:
+                self.repository.session.rollback()
+            except Exception:
+                rollback_succeeded = False
+                logger.exception("Could not roll back dataset database transaction")
+
+            if commit_started and rollback_succeeded and dataset is not None:
+                try:
+                    persisted_dataset = self.repository.session.get(DataSet, dataset.id)
+                except Exception:
+                    rollback_succeeded = False
+                    logger.exception("Could not determine whether the dataset transaction committed")
+                else:
+                    if persisted_dataset is not None:
+                        logger.warning(
+                            "Dataset %s is persisted despite the commit error; retaining its files",
+                            dataset.id,
+                            exc_info=True,
+                        )
+                        _remove_files(source for _, source in sources)
+                        return persisted_dataset
+
+            _remove_files(staged_files)
+            if not (commit_started and not rollback_succeeded):
+                _remove_files(published_files)
+            if destination_dir and os.path.isdir(destination_dir) and not os.listdir(destination_dir):
+                try:
+                    os.rmdir(destination_dir)
+                except OSError:
+                    logger.exception("Could not remove empty dataset directory: %s", destination_dir)
+
+            if commit_started:
+                raise DatasetPersistenceError("Could not persist dataset files") from exc
+            raise
+
+        _remove_files(source for _, source in sources)
         return dataset
 
     def update_dsmetadata(self, id, **kwargs):
         return self.dsmetadata_repository.update(id, **kwargs)
 
-    def save_temp_uvl(self, file, current_user) -> dict:
-        """Persist an uploaded UVL file under the current user's temp folder.
+    def save_temp_file(self, file, current_user) -> dict:
+        """Persist an uploaded CSV under the current user's temp folder.
 
-        Disambiguates collisions by appending ``" (n)"`` until the name is
-        free. Returns a result dict the route turns into JSON.
+        Disambiguates collisions with ``"_n"`` suffixes. Exclusive file
+        creation prevents concurrent uploads from overwriting one another.
         """
-        if not file or not file.filename.endswith(".uvl"):
-            return {"status": "error", "code": 400, "message": "No valid file"}
-
-        temp_folder = current_user.temp_folder()
-        os.makedirs(temp_folder, exist_ok=True)
-
-        filename = file.filename
-        target = os.path.join(temp_folder, filename)
-        if os.path.exists(target):
-            base, ext = os.path.splitext(filename)
-            i = 1
-            while os.path.exists(os.path.join(temp_folder, f"{base} ({i}){ext}")):
-                i += 1
-            filename = f"{base} ({i}){ext}"
-            target = os.path.join(temp_folder, filename)
+        filename = secure_filename(file.filename) if file and file.filename else ""
+        if not filename or len(filename) > 120 or os.path.splitext(filename)[1].lower() != ".csv":
+            return {"status": "error", "code": 400, "message": "No valid CSV file"}
 
         try:
-            file.save(target)
+            temp_folder = current_user.temp_folder()
+            os.makedirs(temp_folder, exist_ok=True)
+
+            base, ext = os.path.splitext(filename)
+            collision_index = 0
+            while True:
+                suffix = f"_{collision_index}" if collision_index else ""
+                candidate = f"{base[: 120 - len(ext) - len(suffix)]}{suffix}{ext}"
+                target = os.path.join(temp_folder, candidate)
+                try:
+                    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                except FileExistsError:
+                    collision_index += 1
+                    continue
+                filename = candidate
+                created_target = True
+                with os.fdopen(descriptor, "wb") as destination:
+                    file.save(destination)
+                break
         except Exception as exc:
-            return {"status": "error", "code": 500, "message": str(exc)}
+            logger.exception("Could not save uploaded CSV: %s", exc)
+            if locals().get("created_target") and target and os.path.isfile(target):
+                try:
+                    os.remove(target)
+                except OSError:
+                    logger.exception("Could not remove incomplete temporary CSV: %s", target)
+            return {"status": "error", "code": 500, "message": "Could not store uploaded CSV"}
 
         return {
             "status": "ok",
             "code": 200,
-            "message": "UVL uploaded and validated successfully",
+            "message": "CSV uploaded successfully",
             "filename": filename,
         }
 
     def delete_temp_file(self, filename: str, current_user) -> dict:
-        """Remove a previously-uploaded UVL from the user's temp folder."""
+        """Remove a previously-uploaded CSV from the user's temp folder."""
         if not filename:
             return {"status": "error", "code": 400, "error": "Error: filename missing"}
+        if (
+            secure_filename(filename) != filename
+            or len(filename) > 120
+            or os.path.splitext(filename)[1].lower() != ".csv"
+        ):
+            return {"status": "error", "code": 400, "error": "Error: invalid filename"}
         target = os.path.join(current_user.temp_folder(), filename)
         if not os.path.exists(target):
             return {"status": "error", "code": 404, "error": "Error: File not found"}
@@ -189,7 +283,12 @@ class DataSetService(BaseService):
         try:
             dataset = self.create_from_form(form=form, current_user=current_user)
             logger.info("Created dataset: %s", dataset)
-            self.move_feature_models(dataset)
+        except (OSError, shutil.Error):
+            logger.exception("Could not store dataset files")
+            return {"status": "error", "code": 500, "message": "Could not store dataset files"}
+        except DatasetPersistenceError:
+            logger.exception("Could not persist dataset files")
+            return {"status": "error", "code": 500, "message": "Could not persist dataset files"}
         except Exception as exc:
             logger.exception("Exception while creating dataset locally: %s", exc)
             return {"status": "error", "code": 400, "message": str(exc)}
@@ -211,11 +310,13 @@ class DataSetService(BaseService):
             try:
                 for feature_model in dataset.feature_models:
                     zenodo.upload_file(dataset, deposition_id, feature_model)
+                for hubfile in dataset.hubfiles:
+                    zenodo.upload_hubfile(dataset, deposition_id, hubfile, user=current_user)
                 zenodo.publish_deposition(deposition_id)
                 deposition_doi = zenodo.get_doi(deposition_id)
                 self.update_dsmetadata(dataset.ds_meta_data_id, dataset_doi=deposition_doi)
             except Exception as exc:
-                msg = f"could not upload feature models to Zenodo and update DOI: {exc}"
+                msg = f"could not upload dataset files to Zenodo and update DOI: {exc}"
                 # The local dataset already exists; surface a 200 with a warning.
                 return {"status": "partial", "code": 200, "message": msg}
 

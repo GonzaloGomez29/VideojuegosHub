@@ -1,5 +1,6 @@
 """Service-level tests for dataset — orchestration on top of a real database."""
 
+import errno
 import os
 import shutil
 from datetime import datetime, timezone
@@ -42,8 +43,8 @@ def _make_dataset(user, title="Sample dataset", doi=None):
     )
 
 
-def _uvl_upload(filename, content=b"features\n\tRoot\n"):
-    return FileStorage(stream=BytesIO(content), filename=filename, content_type="text/plain")
+def _csv_upload(filename, content=b"title,developer\nGame,Studio\n"):
+    return FileStorage(stream=BytesIO(content), filename=filename, content_type="text/csv")
 
 
 def test_synchronized_lookups_are_delegated_and_scoped_to_the_user(test_app, clean_database):
@@ -142,32 +143,106 @@ def test_create_cookie_registers_a_single_view_per_cookie(test_app, clean_databa
             assert service.count() == 2
 
 
-def test_save_temp_uvl_rejects_files_that_are_not_uvl(test_app, clean_database, monkeypatch, tmp_path):
+def test_save_temp_file_rejects_files_that_are_not_csv(test_app, clean_database, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     with test_app.app_context():
         owner = _make_user("owner@example.com")
-        result = DataSetService().save_temp_uvl(_uvl_upload("notes.txt"), owner)
+        result = DataSetService().save_temp_file(_csv_upload("notes.txt"), owner)
 
         assert result["status"] == "error"
         assert result["code"] == 400
-        assert result["message"] == "No valid file"
+        assert result["message"] == "No valid CSV file"
         assert not os.path.isdir(owner.temp_folder())
 
 
-def test_save_temp_uvl_disambiguates_repeated_filenames(test_app, clean_database, monkeypatch, tmp_path):
+def test_save_temp_file_disambiguates_repeated_filenames(test_app, clean_database, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     with test_app.app_context():
         owner = _make_user("owner@example.com")
         service = DataSetService()
 
-        first = service.save_temp_uvl(_uvl_upload("model.uvl"), owner)
-        second = service.save_temp_uvl(_uvl_upload("model.uvl"), owner)
-        third = service.save_temp_uvl(_uvl_upload("model.uvl"), owner)
+        first = service.save_temp_file(_csv_upload("model.csv"), owner)
+        second = service.save_temp_file(_csv_upload("model.csv"), owner)
+        third = service.save_temp_file(_csv_upload("model.csv"), owner)
 
-        assert first["filename"] == "model.uvl"
-        assert second["filename"] == "model (1).uvl"
-        assert third["filename"] == "model (2).uvl"
-        assert sorted(os.listdir(owner.temp_folder())) == ["model (1).uvl", "model (2).uvl", "model.uvl"]
+        assert first["filename"] == "model.csv"
+        assert second["filename"] == "model_1.csv"
+        assert third["filename"] == "model_2.csv"
+        assert sorted(os.listdir(owner.temp_folder())) == ["model.csv", "model_1.csv", "model_2.csv"]
+
+
+def test_save_temp_file_does_not_overwrite_a_concurrent_collision(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        real_open = os.open
+        claimed_path = os.path.join(owner.temp_folder(), "model.csv")
+        concurrent_content = b"concurrent upload"
+        collision_claimed = False
+
+        def claim_original_name(path, flags, mode=0o777):
+            nonlocal collision_claimed
+            if os.fspath(path) == claimed_path and not collision_claimed:
+                collision_claimed = True
+                descriptor = real_open(path, flags, mode)
+                with os.fdopen(descriptor, "wb") as concurrent_file:
+                    concurrent_file.write(concurrent_content)
+                raise FileExistsError(errno.EEXIST, "File exists", path)
+            return real_open(path, flags, mode)
+
+        monkeypatch.setattr(os, "open", claim_original_name)
+        result = DataSetService().save_temp_file(_csv_upload("model.csv"), owner)
+
+        assert result["filename"] == "model_1.csv"
+        with open(claimed_path, "rb") as concurrent_file:
+            assert concurrent_file.read() == concurrent_content
+        with open(os.path.join(owner.temp_folder(), result["filename"]), "rb") as saved:
+            assert saved.read() == b"title,developer\nGame,Studio\n"
+
+
+def test_save_temp_file_keeps_collision_suffix_within_filename_limit(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        filename = f"{'a' * 116}.csv"
+        service = DataSetService()
+
+        service.save_temp_file(_csv_upload(filename), owner)
+        result = service.save_temp_file(_csv_upload(filename), owner)
+
+        assert len(result["filename"]) <= 120
+        assert result["filename"].endswith("_1.csv")
+
+
+def test_save_temp_file_sanitizes_name_and_preserves_bytes(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    content = b"\xef\xbb\xbftitle,developer\r\nGame,Studio\r\n"
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        result = DataSetService().save_temp_file(_csv_upload("../../game data.csv", content), owner)
+
+        assert result["code"] == 200
+        assert result["filename"] == "game_data.csv"
+        with open(os.path.join(owner.temp_folder(), result["filename"]), "rb") as saved:
+            assert saved.read() == content
+
+
+def test_save_temp_file_reports_storage_errors(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        upload = _csv_upload("game.csv")
+
+        def fail_save(_target):
+            raise OSError("disk unavailable")
+
+        monkeypatch.setattr(upload, "save", fail_save)
+        result = DataSetService().save_temp_file(upload, owner)
+
+        assert result["status"] == "error"
+        assert result["code"] == 500
+        assert result["message"] == "Could not store uploaded CSV"
+        assert os.listdir(owner.temp_folder()) == []
 
 
 def test_delete_temp_file_removes_an_uploaded_file(test_app, clean_database, monkeypatch, tmp_path):
@@ -176,7 +251,9 @@ def test_delete_temp_file_removes_an_uploaded_file(test_app, clean_database, mon
         owner = _make_user("owner@example.com")
         service = DataSetService()
 
-        saved = service.save_temp_uvl(_uvl_upload("model.uvl"), owner)
+        service.save_temp_file(_csv_upload("model.csv"), owner)
+        saved = service.save_temp_file(_csv_upload("model.csv"), owner)
+        assert saved["filename"] == "model_1.csv"
         assert os.path.exists(os.path.join(owner.temp_folder(), saved["filename"]))
 
         deleted = service.delete_temp_file(saved["filename"], owner)
@@ -186,6 +263,7 @@ def test_delete_temp_file_removes_an_uploaded_file(test_app, clean_database, mon
         # Deleting the same file twice, or passing no filename at all, is an error.
         assert service.delete_temp_file(saved["filename"], owner)["code"] == 404
         assert service.delete_temp_file("", owner)["code"] == 400
+        assert service.delete_temp_file("../outside.csv", owner)["code"] == 400
 
 
 def test_build_download_archive_zips_the_dataset_upload_folder(test_app, clean_database, monkeypatch, tmp_path):
@@ -195,14 +273,14 @@ def test_build_download_archive_zips_the_dataset_upload_folder(test_app, clean_d
         dataset = _make_dataset(owner, title="Zippable")
         source_dir = tmp_path / "uploads" / f"user_{owner.id}" / f"dataset_{dataset.id}"
         source_dir.mkdir(parents=True)
-        (source_dir / "file1.uvl").write_text("features\n\tRoot\n")
+        (source_dir / "file1.csv").write_text("title,developer\nGame,Studio\n")
 
         tmp_dir, zip_name = DataSetService().build_download_archive(dataset)
 
         assert zip_name == f"dataset_{dataset.id}.zip"
         with ZipFile(os.path.join(tmp_dir, zip_name)) as archive:
-            assert archive.namelist() == [f"dataset_{dataset.id}/file1.uvl"]
-            assert archive.read(f"dataset_{dataset.id}/file1.uvl") == b"features\n\tRoot\n"
+            assert archive.namelist() == [f"dataset_{dataset.id}/file1.csv"]
+            assert archive.read(f"dataset_{dataset.id}/file1.csv") == b"title,developer\nGame,Studio\n"
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 

@@ -93,19 +93,6 @@ var currentId = 0;
         }
 
 
-        document.addEventListener('click', function (event) {
-            if (event.target && event.target.classList.contains('add_author_to_uvl')) {
-
-                let authorsButtonId = event.target.id;
-                let authorsId = authorsButtonId.replace("_button", "");
-                let authors = document.getElementById(authorsId);
-                let id = authorsId.replace("_form_authors", "")
-                let newAuthor = createAuthorBlock(amount_authors, `feature_models-${id}-`);
-                authors.appendChild(newAuthor);
-
-            }
-        });
-
         function show_loading() {
             document.getElementById("upload_button").style.display = "none";
             document.getElementById("loading").style.display = "block";
@@ -152,7 +139,7 @@ var currentId = 0;
                     // process data form
                     const formData = {};
 
-                    ["basic_info_form", "uploaded_models_form"].forEach((formId) => {
+                    ["basic_info_form", "uploaded_files_form"].forEach((formId) => {
                         const form = document.getElementById(formId);
                         const inputs = form.querySelectorAll('input, select, textarea');
                         inputs.forEach(input => {

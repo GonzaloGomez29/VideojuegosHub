@@ -1,3 +1,5 @@
+from typing import Optional
+
 from splent_framework.repositories.BaseRepository import BaseRepository
 from sqlalchemy import func
 
@@ -12,17 +14,15 @@ class HubfileRepository(BaseRepository):
     def __init__(self):
         super().__init__(Hubfile)
 
-    def get_owner_user_by_hubfile(self, hubfile: Hubfile) -> User:
-        return (
-            db.session.query(User)
-            .join(DataSet)
-            .join(FeatureModel)
-            .join(Hubfile)
-            .filter(Hubfile.id == hubfile.id)
-            .first()
-        )
+    def get_owner_user_by_hubfile(self, hubfile: Hubfile) -> Optional[User]:
+        dataset = self.get_dataset_by_hubfile(hubfile)
+        if dataset is None:
+            return None
+        return db.session.query(User).join(DataSet).filter(DataSet.id == dataset.id).first()
 
-    def get_dataset_by_hubfile(self, hubfile: Hubfile) -> DataSet:
+    def get_dataset_by_hubfile(self, hubfile: Hubfile) -> Optional[DataSet]:
+        if hubfile.dataset_id is not None:
+            return db.session.get(DataSet, hubfile.dataset_id)
         return db.session.query(DataSet).join(FeatureModel).join(Hubfile).filter(Hubfile.id == hubfile.id).first()
 
 
