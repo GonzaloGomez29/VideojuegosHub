@@ -12,13 +12,12 @@ on:
     branches:
       - main
       - trunk
-      - 'feature/**'
+      - 'feat/**'
       - 'fix/**'
       - 'hotfix/**'
       - 'docs/**'
       - 'devops/**'
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 jobs:
   pytest:
@@ -71,6 +70,9 @@ jobs:
           pip install -r requirements.txt
           pip install -e ./rosemary
 
-      # Step 4: Run the pytest test suite (ignoring Selenium tests)
-      - name: Run Tests
-        run: pytest app/features/ --ignore-glob='*selenium*'
+      # Step 4: Run the pytest test suite and fails if coverage is below 80%
+      - name: Run Tests with coverage
+        run: >-
+          pytest app/features/ --ignore-glob='*selenium*'
+          --cov=app --cov-report=term-missing:skip-covered
+          --cov-fail-under=80
