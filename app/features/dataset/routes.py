@@ -64,8 +64,9 @@ def list_dataset():
 def upload():
     result = dataset_service.save_temp_file(request.files.get("file"), current_user)
     payload = {"message": result["message"]}
-    if "filename" in result:
-        payload["filename"] = result["filename"]
+    for key in ("filename", "errors"):
+        if key in result:
+            payload[key] = result[key]
     return jsonify(payload), result["code"]
 
 

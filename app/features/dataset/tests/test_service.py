@@ -5,6 +5,7 @@ import os
 import shutil
 from datetime import datetime, timezone
 from io import BytesIO
+from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
@@ -22,6 +23,8 @@ from app.features.dataset.services import (
 )
 
 pytestmark = pytest.mark.service
+EXAMPLES_DIR = Path(__file__).resolve().parents[4] / "docs" / "datasets" / "examples"
+VALID_CSV = (EXAMPLES_DIR / "valid-videogames.csv").read_bytes()
 
 
 def _make_user(email):
@@ -43,7 +46,7 @@ def _make_dataset(user, title="Sample dataset", doi=None):
     )
 
 
-def _csv_upload(filename, content=b"title,developer\nGame,Studio\n"):
+def _csv_upload(filename, content=VALID_CSV):
     return FileStorage(stream=BytesIO(content), filename=filename, content_type="text/csv")
 
 
@@ -197,7 +200,7 @@ def test_save_temp_file_does_not_overwrite_a_concurrent_collision(test_app, clea
         with open(claimed_path, "rb") as concurrent_file:
             assert concurrent_file.read() == concurrent_content
         with open(os.path.join(owner.temp_folder(), result["filename"]), "rb") as saved:
-            assert saved.read() == b"title,developer\nGame,Studio\n"
+            assert saved.read() == VALID_CSV
 
 
 def test_save_temp_file_keeps_collision_suffix_within_filename_limit(test_app, clean_database, monkeypatch, tmp_path):
@@ -216,7 +219,7 @@ def test_save_temp_file_keeps_collision_suffix_within_filename_limit(test_app, c
 
 def test_save_temp_file_sanitizes_name_and_preserves_bytes(test_app, clean_database, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    content = b"\xef\xbb\xbftitle,developer\r\nGame,Studio\r\n"
+    content = b"\xef\xbb\xbf" + VALID_CSV.replace(b"\n", b"\r\n")
     with test_app.app_context():
         owner = _make_user("owner@example.com")
         result = DataSetService().save_temp_file(_csv_upload("../../game data.csv", content), owner)

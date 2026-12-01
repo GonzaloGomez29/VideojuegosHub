@@ -173,6 +173,27 @@ def test_temp_file_upload_rejects_anything_that_is_not_csv(test_client, monkeypa
     assert response.get_json()["message"] == "No valid CSV file"
 
 
+def test_temp_file_upload_rejects_csv_that_breaks_the_contract(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    content = (CSV_EXAMPLE.parent / "invalid-rating.csv").read_bytes()
+
+    response = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(content), "games.csv")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    payload = response.get_json()
+    assert payload["message"] == "Invalid CSV file"
+    assert "filename" not in payload
+    assert payload["errors"] == ["Line 2: 'rating' must be between 0 and 10 (got '10.5')"]
+    with test_client.application.app_context():
+        user = UserRepository().get_by_email("owner@example.com")
+        assert not (Path(user.temp_folder()) / "games.csv").exists()
+
+
 def test_temp_file_upload_requires_a_file(test_client, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     _signup(test_client)
@@ -331,6 +352,32 @@ def test_create_dataset_rejects_a_tampered_file_path(test_client):
     assert response.status_code == 400
     with test_client.application.app_context():
         assert DataSet.query.filter_by(user_id=owner_id).count() == 0
+
+
+def test_create_dataset_rejects_a_temp_csv_that_breaks_the_contract(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    owner_id = _signup(test_client)
+    with test_client.application.app_context():
+        temp_folder = Path(UserRepository().get_by_email("owner@example.com").temp_folder())
+    temp_folder.mkdir(parents=True, exist_ok=True)
+    (temp_folder / "games.csv").write_bytes((CSV_EXAMPLE.parent / "invalid-crossplay.csv").read_bytes())
+
+    response = test_client.post(
+        "/dataset/upload",
+        data={
+            "title": "Invalid dataset",
+            "desc": "Synthetic video games dataset",
+            "publication_type": "none",
+            "files-0": "games.csv",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "games.csv: Line 2: 'crossplay' can only be 'true'" in response.get_json()["message"]
+    with test_client.application.app_context():
+        assert DataSet.query.filter_by(user_id=owner_id).count() == 0
+    assert not (tmp_path / "uploads" / f"user_{owner_id}").exists()
 
 
 def test_create_dataset_rolls_back_when_final_storage_fails(test_client, monkeypatch, tmp_path):
