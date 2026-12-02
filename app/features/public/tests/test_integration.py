@@ -21,8 +21,8 @@ pytestmark = pytest.mark.integration
 def _seed_landing_page_data():
     """Populate the DB with deliberately distinct counts per statistic.
 
-    2 synchronized datasets, 1 draft, 3 feature models, 4 dataset views,
-    5 feature model views, 6 dataset downloads, 7 feature model downloads,
+    2 synchronized datasets, 1 draft, 3 files (1 UVL + 2 CSV), 4 dataset views,
+    5 file views, 6 dataset downloads, 7 file downloads,
     and 8 + 9 = 17 video games in the synchronized datasets (the draft's 100 are not counted).
     """
     user = User(email="owner@example.com", password="ownerpass")
@@ -62,6 +62,9 @@ def _seed_landing_page_data():
         feature_model_id=FeatureModel.query.first().id,
     )
     db.session.add(hubfile)
+    db.session.add_all(
+        [Hubfile(name=f"games{i}.csv", checksum="def456", size=512, dataset_id=datasets[1].id) for i in range(2)]
+    )
     db.session.commit()
 
     db.session.add_all([DSViewRecord(dataset_id=alpha.id, view_cookie=f"dsv-{i}") for i in range(4)])
@@ -80,11 +83,11 @@ def test_index_renders_on_an_empty_database(test_app, test_client):
     assert "Hub statistics" in html
     assert "0 datasets" in html
     assert "0 video games" in html
-    assert "0 feature models" in html
+    assert "0 files" in html
     assert "0 datasets viewed" in html
-    assert "0 feature models viewed" in html
+    assert "0 files viewed" in html
     assert "0 datasets downloaded" in html
-    assert "0 feature models downloaded" in html
+    assert "0 files downloaded" in html
 
 
 def test_index_shows_the_hub_statistics(test_app, test_client):
@@ -95,11 +98,11 @@ def test_index_shows_the_hub_statistics(test_app, test_client):
 
     assert "2 datasets" in html
     assert "17 video games" in html
-    assert "3 feature models" in html
+    assert "3 files" in html
     assert "4 datasets viewed" in html
-    assert "5 feature models viewed" in html
+    assert "5 files viewed" in html
     assert "6 datasets downloaded" in html
-    assert "7 feature models downloaded" in html
+    assert "7 files downloaded" in html
 
 
 def test_index_lists_only_synchronized_datasets(test_app, test_client):

@@ -360,6 +360,7 @@ def test_created_dataset_stores_and_shows_its_videogame_metrics(test_client, mon
     with test_client.application.app_context():
         dataset = DataSet.query.filter_by(user_id=owner_id).one()
         dataset_id = dataset.id
+        file_id = dataset.hubfiles[0].id
         assert dataset.get_metrics() == expected
 
     assert test_client.get(f"/api/v1/datasets/{dataset_id}").get_json()["metrics"] == expected
@@ -370,6 +371,11 @@ def test_created_dataset_stores_and_shows_its_videogame_metrics(test_client, mon
     assert "from 0.00 to 19.99" in page
     assert "2020-01-01 to 2024-02-29" in page
     assert "PC (2)" in page
+
+    assert "UVL models" not in page
+    assert "games.csv" in page
+    assert f"/file/download/{file_id}" in page
+    assert "Syntax check" not in page
 
 
 def test_create_dataset_rejects_missing_csv(test_client):

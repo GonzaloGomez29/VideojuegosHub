@@ -97,7 +97,8 @@ def test_dataset_list_rows_carry_the_doi_and_download_links_of_the_dataset():
 
         cells = row.find_elements(By.TAG_NAME, "td")
         assert cells[1].text.strip() == SAMPLE_DESCRIPTION
-        assert cells[2].text.strip() == "Data Management Plan"
+        assert cells[2].text.strip() == "3"  # Video games in the seeded dataset
+        assert cells[3].text.strip() == "Data Management Plan"
 
         assert any(SAMPLE_DOI in link.get_attribute("href") for link in row.find_elements(By.TAG_NAME, "a"))
         assert row.find_elements(By.CSS_SELECTOR, 'a[href^="/dataset/download/"]')
@@ -159,7 +160,7 @@ def test_dataset_page_shows_the_metadata_and_uvl_files_behind_its_doi():
         }
         assert files == SAMPLE_FILES
 
-        badge = driver.find_element(By.XPATH, "//h4[normalize-space()='UVL models']/following::span[1]")
+        badge = driver.find_element(By.XPATH, "//h4[normalize-space()='Files']/following::span[1]")
         assert badge.text.strip() == str(len(SAMPLE_FILES))
     finally:
         close_driver(driver)

@@ -6,6 +6,7 @@ from sqlalchemy import or_
 
 from app.features.dataset.models import Author, DataSet, DSMetaData, PublicationType
 from app.features.featuremodel.models import FeatureModel, FMMetaData
+from app.features.hubfile.models import Hubfile
 
 
 class ExploreRepository(BaseRepository):
@@ -30,14 +31,18 @@ class ExploreRepository(BaseRepository):
             filters.append(FMMetaData.publication_doi.ilike(f"%{word}%"))
             filters.append(FMMetaData.tags.ilike(f"%{word}%"))
             filters.append(DSMetaData.tags.ilike(f"%{word}%"))
+            filters.append(Hubfile.name.ilike(f"%{word}%"))
 
         datasets = (
+            # Outer joins: a video game dataset only has CSV files, with no feature models.
             self.model.query.join(DataSet.ds_meta_data)
-            .join(DSMetaData.authors)
-            .join(DataSet.feature_models)
-            .join(FeatureModel.fm_meta_data)
+            .outerjoin(DSMetaData.authors)
+            .outerjoin(DataSet.feature_models)
+            .outerjoin(FeatureModel.fm_meta_data)
+            .outerjoin(DataSet.hubfiles)
             .filter(or_(*filters))
             .filter(DSMetaData.dataset_doi.isnot(None))  # Exclude datasets with empty dataset_doi
+            .distinct()  # One row per dataset even when several authors or files match
         )
 
         if publication_type != "any":
