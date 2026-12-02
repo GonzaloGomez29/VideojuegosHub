@@ -1,6 +1,6 @@
 import os
 import shutil
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from dotenv import load_dotenv
 from splent_framework.seeders.BaseSeeder import BaseSeeder
@@ -24,7 +24,25 @@ class DataSetSeeder(BaseSeeder):
             raise Exception("Users not found. Please seed users first.")
 
         # Create DSMetrics instance
-        ds_metrics = DSMetrics(number_of_models="5", number_of_features="50")
+        ds_metrics = DSMetrics(
+            number_of_games=3,
+            number_of_developers=3,
+            average_rating=6.17,
+            average_price=8.5,
+            min_price=0,
+            max_price=19.99,
+            number_of_free_games=1,
+            first_release_date=date(2020, 1, 1),
+            last_release_date=date(2024, 2, 29),
+            genres_distribution={"Puzzle": 1, "Racing": 1, "Sandbox": 1, "Simulation": 1},
+            platforms_distribution={"PC": 2, "Android": 1, "PS5": 1, "iOS": 1},
+            number_of_online_multiplayer=1,
+            number_of_local_multiplayer=1,
+            number_of_competitive=1,
+            number_of_crossplay=1,
+            number_of_sagas=1,
+            number_of_games_with_sequel=0,
+        )
         seeded_ds_metrics = self.seed([ds_metrics])[0]
 
         # Create DSMetaData instances

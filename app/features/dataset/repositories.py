@@ -4,9 +4,17 @@ from typing import Optional
 
 from flask_login import current_user
 from splent_framework.repositories.BaseRepository import BaseRepository
-from sqlalchemy import desc
+from sqlalchemy import desc, func
 
-from app.features.dataset.models import Author, DataSet, DOIMapping, DSDownloadRecord, DSMetaData, DSViewRecord
+from app.features.dataset.models import (
+    Author,
+    DataSet,
+    DOIMapping,
+    DSDownloadRecord,
+    DSMetaData,
+    DSMetrics,
+    DSViewRecord,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +41,21 @@ class DSMetaDataRepository(BaseRepository):
 
     def filter_by_doi(self, doi: str) -> Optional[DSMetaData]:
         return self.model.query.filter_by(dataset_doi=doi).first()
+
+
+class DSMetricsRepository(BaseRepository):
+    def __init__(self):
+        super().__init__(DSMetrics)
+
+    def total_synchronized_games(self) -> int:
+        """Videogames across every dataset published with a DOI (same scope as the dataset counter)."""
+        total = (
+            self.model.query.join(DSMetaData, DSMetaData.ds_metrics_id == DSMetrics.id)
+            .filter(DSMetaData.dataset_doi.isnot(None))
+            .with_entities(func.sum(DSMetrics.number_of_games))
+            .scalar()
+        )
+        return int(total or 0)
 
 
 class DSViewRecordRepository(BaseRepository):

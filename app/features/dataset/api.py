@@ -12,6 +12,7 @@ dataset_fields = {
     "name": "name",
     "doi": "get_uvlhub_doi",
     "files": "files",
+    "metrics": "get_metrics",
 }
 
 dataset_serializer = Serializer(dataset_fields, related_serializers={"files": file_serializer})

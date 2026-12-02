@@ -10,6 +10,7 @@ from flask import request
 from splent_framework.services.BaseService import BaseService
 from werkzeug.utils import secure_filename
 
+from app.features.dataset.csv_metrics import compute_metrics
 from app.features.dataset.csv_validator import (
     CSVValidationError,
     has_csv_extension,
@@ -22,6 +23,7 @@ from app.features.dataset.repositories import (
     DOIMappingRepository,
     DSDownloadRecordRepository,
     DSMetaDataRepository,
+    DSMetricsRepository,
     DSViewRecordRepository,
 )
 from app.features.hubfile.repositories import (
@@ -60,6 +62,7 @@ class DataSetService(BaseService):
         super().__init__(DataSetRepository())
         self.author_repository = AuthorRepository()
         self.dsmetadata_repository = DSMetaDataRepository()
+        self.dsmetrics_repository = DSMetricsRepository()
         self.dsdownloadrecord_repository = DSDownloadRecordRepository()
         self.hubfiledownloadrecord_repository = HubfileDownloadRecordRepository()
         self.hubfilerepository = HubfileRepository()
@@ -83,6 +86,9 @@ class DataSetService(BaseService):
 
     def count_authors(self) -> int:
         return self.author_repository.count()
+
+    def total_synchronized_games(self) -> int:
+        return self.dsmetrics_repository.total_synchronized_games()
 
     def count_dsmetadata(self) -> int:
         return self.dsmetadata_repository.count()
@@ -124,6 +130,8 @@ class DataSetService(BaseService):
             if errors:
                 raise CSVValidationError([f"{filename}: {error}" for error in errors])
 
+        metrics = compute_metrics(source for _, source in sources)
+
         main_author = {
             "name": f"{current_user.profile.surname}, {current_user.profile.name}",
             "affiliation": current_user.profile.affiliation,
@@ -136,7 +144,11 @@ class DataSetService(BaseService):
         commit_started = False
         try:
             logger.info(f"Creating dsmetadata...: {form.get_dsmetadata()}")
-            dsmetadata = self.dsmetadata_repository.create(commit=False, **form.get_dsmetadata())
+            ds_metrics = self.dsmetrics_repository.create(commit=False, **metrics)
+            self.repository.session.flush()
+            dsmetadata = self.dsmetadata_repository.create(
+                commit=False, ds_metrics_id=ds_metrics.id, **form.get_dsmetadata()
+            )
             self.repository.session.flush()
             for author_data in [main_author] + form.get_authors():
                 author = self.author_repository.create(commit=False, ds_meta_data_id=dsmetadata.id, **author_data)

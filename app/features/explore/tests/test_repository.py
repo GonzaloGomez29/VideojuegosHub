@@ -9,6 +9,7 @@ from app.features.auth.models import User
 from app.features.dataset.models import Author, DataSet, DSMetaData, PublicationType
 from app.features.explore.repositories import ExploreRepository
 from app.features.featuremodel.models import FeatureModel, FMMetaData
+from app.features.hubfile.models import Hubfile
 
 pytestmark = pytest.mark.repository
 
@@ -32,6 +33,7 @@ def _make_dataset(
     publication_type=PublicationType.JOURNAL_ARTICLE,
     dataset_doi="10.1234/default",
     with_feature_model=True,
+    csv_files=(),
 ):
     ds_meta_data = DSMetaData(
         title=title,
@@ -61,12 +63,14 @@ def _make_dataset(
         db.session.add(fm_meta_data)
         db.session.flush()
         db.session.add(FeatureModel(data_set_id=dataset.id, fm_meta_data_id=fm_meta_data.id))
+    for filename in csv_files:
+        db.session.add(Hubfile(name=filename, checksum="checksum", size=1, dataset_id=dataset.id))
     db.session.commit()
     return dataset
 
 
 def _seed_corpus():
-    """Three searchable datasets plus two the query is expected to drop."""
+    """Three searchable datasets plus one the query is expected to drop."""
     _make_dataset(
         title="Smart Home",
         description="home automation product line",
@@ -93,8 +97,6 @@ def _seed_corpus():
     )
     # Never returned: the query requires a non-null dataset_doi.
     _make_dataset(title="Draft Home", dataset_doi=None, created_at=datetime(2024, 4, 1))
-    # Never returned: the query inner-joins feature models.
-    _make_dataset(title="Modelless Home", with_feature_model=False, created_at=datetime(2024, 5, 1))
 
 
 def _titles(datasets):
@@ -160,12 +162,41 @@ def test_oldest_sorting_reverses_the_result_order(test_app, clean_database):
         assert _titles(repository.filter("home", sorting="newest")) == ["Home Banking", "Smart Home"]
 
 
-def test_datasets_without_a_doi_or_a_feature_model_are_never_returned(test_app, clean_database):
+def test_datasets_without_a_doi_are_never_returned(test_app, clean_database):
     with test_app.app_context():
         _seed_corpus()
+        assert _titles(ExploreRepository().filter("draft")) == []
+
+
+def test_datasets_with_only_csv_files_are_returned(test_app, clean_database):
+    with test_app.app_context():
+        _seed_corpus()
+        _make_dataset(
+            title="Indie Games",
+            with_feature_model=False,
+            csv_files=["games.csv"],
+            created_at=datetime(2024, 5, 1),
+        )
         repository = ExploreRepository()
-        assert _titles(repository.filter("draft")) == []
-        assert _titles(repository.filter("modelless")) == []
+        assert _titles(repository.filter("indie")) == ["Indie Games"]
+        assert _titles(repository.filter(""))[0] == "Indie Games"
+
+
+def test_query_matches_csv_file_names(test_app, clean_database):
+    with test_app.app_context():
+        _seed_corpus()
+        _make_dataset(title="Indie Games", with_feature_model=False, csv_files=["platformers.csv"])
+        assert _titles(ExploreRepository().filter("platformers")) == ["Indie Games"]
+
+
+def test_a_dataset_matching_through_several_files_is_returned_once(test_app, clean_database):
+    with test_app.app_context():
+        _make_dataset(
+            title="Indie Games",
+            with_feature_model=False,
+            csv_files=["indie_2023.csv", "indie_2024.csv"],
+        )
+        assert _titles(ExploreRepository().filter("indie")) == ["Indie Games"]
 
 
 def test_publication_type_narrows_the_results(test_app, clean_database):
