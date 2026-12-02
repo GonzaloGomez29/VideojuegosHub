@@ -307,10 +307,28 @@
 
                             this.on('error', function (file, response) {
                                 console.error("Error uploading file: ", response);
-                                let alert = document.createElement('p');
-                                alert.textContent = 'Could not upload CSV: ' + file.name;
+                                let alert = document.createElement('div');
+                                let title = document.createElement('p');
+                                title.classList.add('mb-1');
+                                title.classList.add('fw-bold');
+                                let reason = (response && response.message) ? response.message : 'Could not upload CSV';
+                                title.textContent = reason + ': ' + file.name;
+                                alert.appendChild(title);
+                                title.classList.add('text-danger');
+
+                                if (response && Array.isArray(response.errors) && response.errors.length) {
+                                    let details = document.createElement('ul');
+                                    response.errors.forEach(function (error) {
+                                        let item = document.createElement('li');
+                                        item.textContent = error;
+                                        details.appendChild(item);
+                                    });
+                                    alert.appendChild(details);
+                                }
+
                                 alerts.appendChild(alert);
                                 alerts.style.display = 'block';
+                                this.removeFile(file);
                             });
 
                         }

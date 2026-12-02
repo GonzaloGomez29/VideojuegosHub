@@ -10,6 +10,11 @@ from flask import request
 from splent_framework.services.BaseService import BaseService
 from werkzeug.utils import secure_filename
 
+from app.features.dataset.csv_validator import (
+    CSVValidationError,
+    has_csv_extension,
+    validate_csv_file,
+)
 from app.features.dataset.models import DataSet, DSMetaData, DSViewRecord
 from app.features.dataset.repositories import (
     AuthorRepository,
@@ -114,6 +119,11 @@ class DataSetService(BaseService):
         if len({filename for filename, _ in sources}) != len(sources):
             raise ValueError("Duplicate CSV filename")
 
+        for filename, source in sources:
+            errors = validate_csv_file(source)
+            if errors:
+                raise CSVValidationError([f"{filename}: {error}" for error in errors])
+
         main_author = {
             "name": f"{current_user.profile.surname}, {current_user.profile.name}",
             "affiliation": current_user.profile.affiliation,
@@ -216,7 +226,7 @@ class DataSetService(BaseService):
         creation prevents concurrent uploads from overwriting one another.
         """
         filename = secure_filename(file.filename) if file and file.filename else ""
-        if not filename or len(filename) > 120 or os.path.splitext(filename)[1].lower() != ".csv":
+        if not filename or len(filename) > 120 or not has_csv_extension(filename):
             return {"status": "error", "code": 400, "message": "No valid CSV file"}
 
         try:
@@ -247,6 +257,14 @@ class DataSetService(BaseService):
                 except OSError:
                     logger.exception("Could not remove incomplete temporary CSV: %s", target)
             return {"status": "error", "code": 500, "message": "Could not store uploaded CSV"}
+
+        errors = validate_csv_file(target)
+        if errors:
+            try:
+                os.remove(target)
+            except OSError:
+                logger.exception("Could not remove rejected temporary CSV: %s", target)
+            return {"status": "error", "code": 400, "message": "Invalid CSV file", "errors": errors}
 
         return {
             "status": "ok",
@@ -289,6 +307,9 @@ class DataSetService(BaseService):
         except DatasetPersistenceError:
             logger.exception("Could not persist dataset files")
             return {"status": "error", "code": 500, "message": "Could not persist dataset files"}
+        except CSVValidationError as exc:
+            logger.info("Rejected dataset with an invalid CSV: %s", exc)
+            return {"status": "error", "code": 400, "message": "Invalid CSV file", "errors": exc.errors}
         except Exception as exc:
             logger.exception("Exception while creating dataset locally: %s", exc)
             return {"status": "error", "code": 400, "message": str(exc)}

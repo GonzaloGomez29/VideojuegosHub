@@ -46,7 +46,10 @@ def upload_dataset():
         return jsonify({"message": form.errors}), 400
 
     result = dataset_service.upload_dataset(form=form, current_user=current_user)
-    return jsonify({"message": result["message"]}), result["code"]
+    payload = {"message": result["message"]}
+    if "errors" in result:
+        payload["errors"] = result["errors"]
+    return jsonify(payload), result["code"]
 
 
 @dataset_bp.route("/dataset/list", methods=["GET", "POST"])
@@ -64,8 +67,9 @@ def list_dataset():
 def upload():
     result = dataset_service.save_temp_file(request.files.get("file"), current_user)
     payload = {"message": result["message"]}
-    if "filename" in result:
-        payload["filename"] = result["filename"]
+    for key in ("filename", "errors"):
+        if key in result:
+            payload[key] = result[key]
     return jsonify(payload), result["code"]
 
 

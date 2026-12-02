@@ -109,13 +109,29 @@ var currentId = 0;
             upload_error.style.display = 'none';
         }
 
-        function write_upload_error(error_message) {
+        function write_upload_error(error_message, details) {
             let upload_error = document.getElementById("upload_error");
             let alert = document.createElement('p');
             alert.style.margin = '0';
             alert.style.padding = '0';
+            if (error_message && typeof error_message === 'object') {
+                // WTForms errors arrive as {field: [messages]}.
+                error_message = Object.entries(error_message)
+                    .map(([field, messages]) => field + ': ' + [].concat(messages).join(', '))
+                    .join('; ');
+            }
             alert.textContent = 'Upload error: ' + error_message;
             upload_error.appendChild(alert);
+            if (Array.isArray(details) && details.length) {
+                let list = document.createElement('ul');
+                list.style.margin = '0';
+                details.forEach(function (detail) {
+                    let item = document.createElement('li');
+                    item.textContent = detail;
+                    list.appendChild(item);
+                });
+                upload_error.appendChild(list);
+            }
             upload_error.style.display = 'block';
         }
 
@@ -204,17 +220,19 @@ var currentId = 0;
                                         window.location.href = "/dataset/list";
                                     });
                                 } else {
-                                    response.json().then(data => {
-                                        console.error('Error: ' + data.message);
-                                        hide_loading();
-
-                                        write_upload_error(data.message);
-
-                                    });
+                                    response.json()
+                                        .catch(() => ({message: 'The server could not process the dataset (HTTP ' + response.status + ')'}))
+                                        .then(data => {
+                                            console.error('Error: ' + data.message);
+                                            hide_loading();
+                                            write_upload_error(data.message, data.errors);
+                                        });
                                 }
                             })
                             .catch(error => {
                                 console.error('Error in POST request:', error);
+                                hide_loading();
+                                write_upload_error('Could not reach the server, please try again');
                             });
                     }
 
