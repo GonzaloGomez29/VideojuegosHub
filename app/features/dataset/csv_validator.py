@@ -45,8 +45,10 @@ PLATFORMS = {
     "Other",
 }
 
-NUMBER_PATTERN = re.compile(r"^\d+(\.\d{1,2})?$")
-DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# Always used with fullmatch(): "$" would also accept a trailing newline inside a quoted field.
+# [0-9] rather than \d, which also matches non-ASCII digits such as "١٩.٩٩".
+NUMBER_PATTERN = re.compile(r"[0-9]+(\.[0-9]{1,2})?")
+DATE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 NULL_PLACEHOLDERS = {"null", "none", "n/a", "na", "nan", "-"}
 MAX_ERRORS = 20
 
@@ -55,6 +57,37 @@ class CSVValidationError(ValueError):
     def __init__(self, errors):
         self.errors = list(errors)
         super().__init__("; ".join(self.errors))
+
+
+class StrayQuoteError(csv.Error):
+    def __init__(self, line):
+        self.line = line
+        super().__init__("unexpected quote in unquoted field")
+
+
+def checked_lines(text):
+    """Yield the lines of ``text``, raising StrayQuoteError on a quote inside an unquoted field.
+
+    csv.reader (even with strict=True) keeps such quotes as literal characters, e.g. ``b"c`` or ``␣"b"``.
+    """
+    in_quotes = False
+    for number, line in enumerate(io.StringIO(text, newline=""), start=1):
+        field_start, index = not in_quotes, 0
+        while index < len(line):
+            char = line[index]
+            if in_quotes:
+                if char == '"':
+                    if line[index + 1 : index + 2] == '"':
+                        index += 1
+                    else:
+                        in_quotes = False
+            elif char == '"':
+                if not field_start:
+                    raise StrayQuoteError(number)
+                in_quotes = True
+            field_start = not in_quotes and char == ","
+            index += 1
+        yield line
 
 
 def has_csv_extension(filename) -> bool:
@@ -66,7 +99,7 @@ def any_(value):
 
 
 def number(value):
-    if not NUMBER_PATTERN.match(value):
+    if not NUMBER_PATTERN.fullmatch(value):
         return f"must be a non-negative number with up to two decimals using '.' as separator (got '{value}')"
 
 
@@ -79,7 +112,7 @@ def rating(value):
 
 def date_(value):
     try:
-        if DATE_PATTERN.match(value):
+        if DATE_PATTERN.fullmatch(value):
             date.fromisoformat(value)
             return None
     except ValueError:
@@ -173,7 +206,7 @@ def validate_csv_content(content: bytes) -> list:
     if not text.strip():
         return ["The file is empty"]
 
-    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    reader = csv.reader(checked_lines(text), strict=True)
     errors, seen, records = [], {}, 0
     try:
         errors = header_errors(next(reader))
@@ -188,7 +221,8 @@ def validate_csv_content(content: bytes) -> list:
             else:
                 errors += record_errors(dict(zip(COLUMNS, row)), reader.line_num, seen)
     except csv.Error as exc:
-        errors.append(f"Line {reader.line_num}: malformed CSV ({exc})")
+        line = exc.line if isinstance(exc, StrayQuoteError) else reader.line_num
+        errors.append(f"Line {line}: malformed CSV ({exc})")
 
     if records == 0 and not errors:
         return ["The file must contain at least one videogame"]
@@ -200,5 +234,9 @@ def validate_csv_content(content: bytes) -> list:
 def validate_csv_file(path) -> list:
     if not has_csv_extension(os.fspath(path)):
         return ["The file must have a .csv extension"]
-    with open(path, "rb") as file:
-        return validate_csv_content(file.read())
+    try:
+        with open(path, "rb") as file:
+            content = file.read()
+    except OSError:
+        return ["The file could not be read"]
+    return validate_csv_content(content)

@@ -77,6 +77,8 @@ def test_every_record_rule_is_enforced_with_its_line_number():
         ({"price": "-1"}, f"'price' {number_error} (got '-1')"),
         ({"price": "19.999"}, f"'price' {number_error} (got '19.999')"),
         ({"price": "1e3"}, f"'price' {number_error} (got '1e3')"),
+        ({"price": "١٩.٩٩"}, f"'price' {number_error} (got '١٩.٩٩')"),
+        ({"rating": "８"}, f"'rating' {number_error} (got '８')"),
         ({"rating": "10.01"}, "'rating' must be between 0 and 10 (got '10.01')"),
         ({"release_date": "2023-02-29"}, "'release_date' must be a valid date in YYYY-MM-DD format (got '2023-02-29')"),
         # Python's date.fromisoformat accepts the compact form; the spec does not.
@@ -98,6 +100,14 @@ def test_every_record_rule_is_enforced_with_its_line_number():
     assert errors == [f"Line {line}: {message}" for line, (_, message) in enumerate(cases, start=3)]
 
 
+@pytest.mark.parametrize("column, value", [("price", "19.99"), ("rating", "8.5"), ("release_date", "2023-05-12")])
+def test_trailing_newline_inside_a_quoted_value_is_rejected(column, value):
+    errors = validate_csv_content(_csv(_row(**{column: f'"{value}\n"'})))
+
+    assert len(errors) == 1
+    assert errors[0].startswith(f"Line 3: '{column}' must be") and errors[0].endswith(f"(got '{value}\n')")
+
+
 @pytest.mark.parametrize(
     "content, expected",
     [
@@ -110,9 +120,14 @@ def test_every_record_rule_is_enforced_with_its_line_number():
         (_csv(VALID_ROW.rsplit(",", 1)[0]), "Line 2: expected 13 fields but found 12"),
         (_csv(VALID_ROW + ",extra"), "Line 2: expected 13 fields but found 14"),
         (_csv(_row(title='"Orbit Garden')), "Line 2: malformed CSV (unexpected end of data)"),
+        (_csv(VALID_ROW, _row(title='Orbit "The" Garden')),
+         "Line 3: malformed CSV (unexpected quote in unquoted field)"),
+        (_csv(VALID_ROW, _row(title=' "Orbit"')), "Line 3: malformed CSV (unexpected quote in unquoted field)"),
+        (_csv(_row(title='"Orbit\nGarden"'), _row(title='Pixel"')),
+         "Line 4: malformed CSV (unexpected quote in unquoted field)"),
     ],
     ids=["empty", "not-utf8", "no-records", "unknown-column", "header-order", "missing-field", "extra-field",
-         "unclosed-quote"],
+         "unclosed-quote", "stray-quote", "space-before-quote", "stray-quote-after-multiline-field"],
 )  # fmt: skip
 def test_file_structure_errors(content, expected):
     assert validate_csv_content(content) == [expected]
@@ -138,6 +153,12 @@ def test_only_csv_extension_is_accepted(tmp_path):
     txt_file = tmp_path / "games.txt"
     txt_file.write_bytes(_csv(VALID_ROW))
     assert validate_csv_file(txt_file) == ["The file must have a .csv extension"]
+
+
+def test_unreadable_file_is_reported_instead_of_raising(tmp_path):
+    assert validate_csv_file(tmp_path / "missing.csv") == ["The file could not be read"]
+    (tmp_path / "folder.csv").mkdir()
+    assert validate_csv_file(tmp_path / "folder.csv") == ["The file could not be read"]
 
 
 def test_error_list_is_capped():

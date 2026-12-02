@@ -374,7 +374,10 @@ def test_create_dataset_rejects_a_temp_csv_that_breaks_the_contract(test_client,
     )
 
     assert response.status_code == 400
-    assert "games.csv: Line 2: 'crossplay' can only be 'true'" in response.get_json()["message"]
+    assert response.get_json() == {
+        "message": "Invalid CSV file",
+        "errors": ["games.csv: Line 2: 'crossplay' can only be 'true' when 'online_multiplayer' is 'true'"],
+    }
     with test_client.application.app_context():
         assert DataSet.query.filter_by(user_id=owner_id).count() == 0
     assert not (tmp_path / "uploads" / f"user_{owner_id}").exists()

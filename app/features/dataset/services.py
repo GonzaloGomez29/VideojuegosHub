@@ -258,11 +258,7 @@ class DataSetService(BaseService):
                     logger.exception("Could not remove incomplete temporary CSV: %s", target)
             return {"status": "error", "code": 500, "message": "Could not store uploaded CSV"}
 
-        try:
-            errors = validate_csv_file(target)
-        except OSError:
-            logger.exception("Could not read uploaded CSV for validation: %s", target)
-            errors = ["The file could not be read"]
+        errors = validate_csv_file(target)
         if errors:
             try:
                 os.remove(target)
@@ -311,6 +307,9 @@ class DataSetService(BaseService):
         except DatasetPersistenceError:
             logger.exception("Could not persist dataset files")
             return {"status": "error", "code": 500, "message": "Could not persist dataset files"}
+        except CSVValidationError as exc:
+            logger.info("Rejected dataset with an invalid CSV: %s", exc)
+            return {"status": "error", "code": 400, "message": "Invalid CSV file", "errors": exc.errors}
         except Exception as exc:
             logger.exception("Exception while creating dataset locally: %s", exc)
             return {"status": "error", "code": 400, "message": str(exc)}
