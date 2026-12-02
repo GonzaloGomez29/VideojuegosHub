@@ -228,6 +228,88 @@
 
         </div>
 
+        {% set metrics = dataset.ds_meta_data.ds_metrics %}
+        {% if metrics %}
+        <div class="card" id="dataset_metrics">
+            <div class="card-body">
+                <h3 class="mb-3">Video game metrics</h3>
+
+                <div class="row text-center mb-3">
+                    <div class="col-6 col-md-3 mb-2">
+                        <h2 class="mb-0">{{ metrics.number_of_games }}</h2>
+                        <span class="text-secondary">Video games</span>
+                    </div>
+                    <div class="col-6 col-md-3 mb-2">
+                        <h2 class="mb-0">{{ metrics.number_of_developers }}</h2>
+                        <span class="text-secondary">Developers</span>
+                    </div>
+                    <div class="col-6 col-md-3 mb-2">
+                        <h2 class="mb-0">{{ "%.2f"|format(metrics.average_rating) if metrics.average_rating is not none else "-" }}</h2>
+                        <span class="text-secondary">Average rating (0-10)</span>
+                    </div>
+                    <div class="col-6 col-md-3 mb-2">
+                        <h2 class="mb-0">{{ metrics.number_of_sagas }}</h2>
+                        <span class="text-secondary">Sagas</span>
+                    </div>
+                </div>
+
+                <table class="table table-sm mb-3">
+                    <tbody>
+                        <tr>
+                            <th scope="row" class="text-secondary fw-normal">Price (EUR)</th>
+                            <td>
+                                {% if metrics.average_price is not none %}
+                                average {{ "%.2f"|format(metrics.average_price) }}
+                                &middot; from {{ "%.2f"|format(metrics.min_price) }} to {{ "%.2f"|format(metrics.max_price) }}
+                                &middot; {{ metrics.number_of_free_games }} free
+                                {% else %}-{% endif %}
+                            </td>
+                        </tr>
+                        <tr>
+                            <th scope="row" class="text-secondary fw-normal">Release dates</th>
+                            <td>
+                                {% if metrics.first_release_date %}
+                                {{ metrics.first_release_date.isoformat() }} to {{ metrics.last_release_date.isoformat() }}
+                                {% else %}-{% endif %}
+                            </td>
+                        </tr>
+                        <tr>
+                            <th scope="row" class="text-secondary fw-normal">Multiplayer</th>
+                            <td>
+                                {{ metrics.number_of_online_multiplayer }} online
+                                &middot; {{ metrics.number_of_local_multiplayer }} local
+                                &middot; {{ metrics.number_of_competitive }} competitive
+                                &middot; {{ metrics.number_of_crossplay }} crossplay
+                            </td>
+                        </tr>
+                        <tr>
+                            <th scope="row" class="text-secondary fw-normal">With a sequel</th>
+                            <td>{{ metrics.number_of_games_with_sequel }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div class="row">
+                    <div class="col-md-6 col-12 mb-2">
+                        <span class="text-secondary">Genres</span><br>
+                        {% for genre, count in (metrics.genres_distribution or {}).items() %}
+                        <span class="badge bg-secondary">{{ genre }} ({{ count }})</span>
+                        {% endfor %}
+                    </div>
+                    <div class="col-md-6 col-12 mb-2">
+                        <span class="text-secondary">Platforms</span><br>
+                        {% for platform, count in (metrics.platforms_distribution or {}).items() %}
+                        <span class="badge bg-secondary">{{ platform }} ({{ count }})</span>
+                        {% endfor %}
+                    </div>
+                </div>
+                <small class="text-muted">
+                    A game can belong to several genres and platforms, so these counts may add up to more than the number of video games.
+                </small>
+            </div>
+        </div>
+        {% endif %}
+
 
     </div>
 

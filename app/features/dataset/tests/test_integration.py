@@ -320,6 +320,58 @@ def test_create_dataset_stores_and_associates_uploaded_csv(test_client, monkeypa
         assert not Path(user.temp_folder()).exists()
 
 
+def test_created_dataset_stores_and_shows_its_videogame_metrics(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    owner_id = _signup(test_client)
+    monkeypatch.setattr("app.features.zenodo.services.ZenodoService.create_new_deposition", lambda self, dataset: {})
+    filename = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(CSV_EXAMPLE.read_bytes()), "games.csv")},
+        content_type="multipart/form-data",
+    ).get_json()["filename"]
+
+    response = test_client.post(
+        "/dataset/upload",
+        data={"title": "Metrics", "desc": "Metrics dataset", "publication_type": "none", "files-0": filename},
+    )
+    assert response.status_code == 200
+
+    # Values of docs/datasets/examples/valid-videogames.csv (checked by hand in test_csv_metrics.py).
+    expected = {
+        "number_of_games": 3,
+        "number_of_developers": 3,
+        "average_rating": 6.17,
+        "average_price": 8.5,
+        "min_price": 0.0,
+        "max_price": 19.99,
+        "number_of_free_games": 1,
+        "first_release_date": "2020-01-01",
+        "last_release_date": "2024-02-29",
+        "genres_distribution": {"Puzzle": 1, "Racing": 1, "Sandbox": 1, "Simulation": 1},
+        "platforms_distribution": {"PC": 2, "Android": 1, "PS5": 1, "iOS": 1},
+        "number_of_online_multiplayer": 1,
+        "number_of_local_multiplayer": 1,
+        "number_of_competitive": 1,
+        "number_of_crossplay": 1,
+        "number_of_sagas": 1,
+        "number_of_games_with_sequel": 0,
+    }
+    with test_client.application.app_context():
+        dataset = DataSet.query.filter_by(user_id=owner_id).one()
+        dataset_id = dataset.id
+        assert dataset.get_metrics() == expected
+
+    assert test_client.get(f"/api/v1/datasets/{dataset_id}").get_json()["metrics"] == expected
+
+    page = test_client.get(f"/dataset/unsynchronized/{dataset_id}/").get_data(as_text=True)
+    assert "Video game metrics" in page
+    assert "6.17" in page
+    assert "from 0.00 to 19.99" in page
+    assert "2020-01-01 to 2024-02-29" in page
+    assert "PC (2)" in page
+
+
 def test_create_dataset_rejects_missing_csv(test_client):
     _signup(test_client)
 

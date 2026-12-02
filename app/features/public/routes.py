@@ -19,6 +19,7 @@ def index():
         "public/index.html",
         datasets=dataset_service.latest_synchronized(),
         datasets_counter=dataset_service.count_synchronized_datasets(),
+        games_counter=dataset_service.total_synchronized_games(),
         feature_models_counter=feature_model_service.count_feature_models(),
         total_dataset_downloads=dataset_service.total_dataset_downloads(),
         total_feature_model_downloads=feature_model_service.total_feature_model_downloads(),

@@ -4,7 +4,14 @@ import pytest
 
 from app import db
 from app.features.auth.models import User
-from app.features.dataset.models import DataSet, DSDownloadRecord, DSMetaData, DSViewRecord, PublicationType
+from app.features.dataset.models import (
+    DataSet,
+    DSDownloadRecord,
+    DSMetaData,
+    DSMetrics,
+    DSViewRecord,
+    PublicationType,
+)
 from app.features.featuremodel.models import FeatureModel
 from app.features.hubfile.models import Hubfile, HubfileDownloadRecord, HubfileViewRecord
 
@@ -15,17 +22,18 @@ def _seed_landing_page_data():
     """Populate the DB with deliberately distinct counts per statistic.
 
     2 synchronized datasets, 1 draft, 3 feature models, 4 dataset views,
-    5 feature model views, 6 dataset downloads, 7 feature model downloads.
+    5 feature model views, 6 dataset downloads, 7 feature model downloads,
+    and 8 + 9 = 17 video games in the synchronized datasets (the draft's 100 are not counted).
     """
     user = User(email="owner@example.com", password="ownerpass")
     db.session.add(user)
     db.session.commit()
 
     datasets = []
-    for title, doi in [
-        ("Alpha models", "10.1234/alpha"),
-        ("Beta models", "10.1234/beta"),
-        ("Draft models", None),
+    for title, doi, games in [
+        ("Alpha models", "10.1234/alpha", 8),
+        ("Beta models", "10.1234/beta", 9),
+        ("Draft models", None, 100),
     ]:
         meta = DSMetaData(
             title=title,
@@ -33,6 +41,7 @@ def _seed_landing_page_data():
             publication_type=PublicationType.JOURNAL_ARTICLE,
             dataset_doi=doi,
             tags="uvl,test",
+            ds_metrics=DSMetrics(number_of_games=games),
         )
         db.session.add(meta)
         db.session.commit()
@@ -70,6 +79,7 @@ def test_index_renders_on_an_empty_database(test_app, test_client):
     html = response.get_data(as_text=True)
     assert "Hub statistics" in html
     assert "0 datasets" in html
+    assert "0 video games" in html
     assert "0 feature models" in html
     assert "0 datasets viewed" in html
     assert "0 feature models viewed" in html
@@ -84,6 +94,7 @@ def test_index_shows_the_hub_statistics(test_app, test_client):
     html = test_client.get("/").get_data(as_text=True)
 
     assert "2 datasets" in html
+    assert "17 video games" in html
     assert "3 feature models" in html
     assert "4 datasets viewed" in html
     assert "5 feature models viewed" in html

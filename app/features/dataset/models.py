@@ -43,11 +43,47 @@ class Author(db.Model):
 
 class DSMetrics(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    number_of_models = db.Column(db.String(120))
-    number_of_features = db.Column(db.String(120))
+    number_of_games = db.Column(db.Integer, nullable=False, default=0)
+    number_of_developers = db.Column(db.Integer, nullable=False, default=0)
+    average_rating = db.Column(db.Numeric(4, 2, asdecimal=False))
+    average_price = db.Column(db.Numeric(10, 2, asdecimal=False))
+    min_price = db.Column(db.Numeric(10, 2, asdecimal=False))
+    max_price = db.Column(db.Numeric(10, 2, asdecimal=False))
+    number_of_free_games = db.Column(db.Integer, nullable=False, default=0)
+    first_release_date = db.Column(db.Date)
+    last_release_date = db.Column(db.Date)
+    genres_distribution = db.Column(db.JSON)
+    platforms_distribution = db.Column(db.JSON)
+    number_of_online_multiplayer = db.Column(db.Integer, nullable=False, default=0)
+    number_of_local_multiplayer = db.Column(db.Integer, nullable=False, default=0)
+    number_of_competitive = db.Column(db.Integer, nullable=False, default=0)
+    number_of_crossplay = db.Column(db.Integer, nullable=False, default=0)
+    number_of_sagas = db.Column(db.Integer, nullable=False, default=0)
+    number_of_games_with_sequel = db.Column(db.Integer, nullable=False, default=0)
+
+    def to_dict(self):
+        return {
+            "number_of_games": self.number_of_games,
+            "number_of_developers": self.number_of_developers,
+            "average_rating": self.average_rating,
+            "average_price": self.average_price,
+            "min_price": self.min_price,
+            "max_price": self.max_price,
+            "number_of_free_games": self.number_of_free_games,
+            "first_release_date": self.first_release_date.isoformat() if self.first_release_date else None,
+            "last_release_date": self.last_release_date.isoformat() if self.last_release_date else None,
+            "genres_distribution": self.genres_distribution or {},
+            "platforms_distribution": self.platforms_distribution or {},
+            "number_of_online_multiplayer": self.number_of_online_multiplayer,
+            "number_of_local_multiplayer": self.number_of_local_multiplayer,
+            "number_of_competitive": self.number_of_competitive,
+            "number_of_crossplay": self.number_of_crossplay,
+            "number_of_sagas": self.number_of_sagas,
+            "number_of_games_with_sequel": self.number_of_games_with_sequel,
+        }
 
     def __repr__(self):
-        return f"DSMetrics<models={self.number_of_models}, features={self.number_of_features}>"
+        return f"DSMetrics<games={self.number_of_games}>"
 
 
 class DSMetaData(db.Model):
@@ -130,7 +166,12 @@ class DataSet(db.Model):
             "files_count": self.get_files_count(),
             "total_size_in_bytes": self.get_file_total_size(),
             "total_size_in_human_format": self.get_file_total_size_for_human(),
+            "metrics": self.get_metrics(),
         }
+
+    def get_metrics(self):
+        metrics = self.ds_meta_data.ds_metrics
+        return metrics.to_dict() if metrics else None
 
     def __repr__(self):
         return f"DataSet<{self.id}>"
