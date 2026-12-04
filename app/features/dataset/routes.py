@@ -116,9 +116,30 @@ def subdomain_index(doi):
     # Get dataset
     dataset = ds_meta_data.data_set
 
+    query = request.args.get("query", "")
+    genre = request.args.get("genre", "")
+    platform = request.args.get("platform", "")
+
+    videogames = dataset_service.get_videogames(
+        dataset,
+        query=query,
+        genre=genre,
+        platform=platform,
+    )
+
     # Save the cookie to the user's browser
     user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
-    resp = make_response(render_template("dataset/view_dataset.html", dataset=dataset))
+    resp = make_response(
+        render_template(
+            "dataset/view_dataset.html",
+            dataset=dataset,
+            videogames=videogames,
+            query=query,
+            selected_genre=genre,
+            selected_platform=platform,
+        )
+    )
+
     resp.set_cookie("view_cookie", user_cookie, max_age=60 * 60 * 24 * 365 * 2)
 
     return resp
@@ -134,4 +155,22 @@ def get_unsynchronized_dataset(dataset_id):
     if not dataset:
         abort(404)
 
-    return render_template("dataset/view_dataset.html", dataset=dataset)
+    query = request.args.get("query", "")
+    genre = request.args.get("genre", "")
+    platform = request.args.get("platform", "")
+
+    videogames = dataset_service.get_videogames(
+        dataset,
+        query=query,
+        genre=genre,
+        platform=platform,
+    )
+
+    return render_template(
+        "dataset/view_dataset.html",
+        dataset=dataset,
+        videogames=videogames,
+        query=query,
+        selected_genre=genre,
+        selected_platform=platform,
+    )
