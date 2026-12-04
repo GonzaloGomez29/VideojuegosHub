@@ -1,0 +1,65 @@
+{% extends "base_template.html" %}
+
+{% block title %}Fakenodo record {{ deposition.id }}{% endblock %}
+
+{% block content %}
+{% set metadata = deposition.deposition_metadata or {} %}
+
+<div class="row">
+    <div class="col-xl-8 col-lg-12">
+        <div class="card">
+            <div class="card-body">
+                <p class="text-secondary mb-1">Fakenodo record {{ deposition.id }}</p>
+                <h1 id="record-title"><b>{{ metadata.get("title") or "Untitled deposition" }}</b></h1>
+
+                {% if metadata.get("description") %}
+                <p>{{ metadata.get("description") }}</p>
+                {% endif %}
+
+                <dl class="row mb-0">
+                    <dt class="col-sm-4 text-secondary">State</dt>
+                    <dd class="col-sm-8" id="record-state">
+                        {{ "Published" if deposition.is_published else "Draft (unpublished)" }}
+                    </dd>
+
+                    <dt class="col-sm-4 text-secondary">DOI</dt>
+                    <dd class="col-sm-8" id="record-doi">{{ deposition.doi or "Not assigned yet" }}</dd>
+
+                    <dt class="col-sm-4 text-secondary">Concept DOI</dt>
+                    <dd class="col-sm-8">{{ deposition.conceptdoi or "Not assigned yet" }}</dd>
+
+                    {% if metadata.get("creators") %}
+                    <dt class="col-sm-4 text-secondary">Creators</dt>
+                    <dd class="col-sm-8">
+                        {{ metadata.get("creators") | map(attribute="name") | join(", ") }}
+                    </dd>
+                    {% endif %}
+
+                    {% if metadata.get("keywords") %}
+                    <dt class="col-sm-4 text-secondary">Keywords</dt>
+                    <dd class="col-sm-8">{{ metadata.get("keywords") | join(", ") }}</dd>
+                    {% endif %}
+                </dl>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-4 col-lg-12">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Files ({{ deposition.files | length }})</h5>
+                {% if deposition.files %}
+                <ul class="list-unstyled mb-0">
+                    {% for file in deposition.files %}
+                    <li>{{ file.filename }} <span class="text-secondary">({{ file.filesize }} bytes)</span></li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <p class="text-secondary mb-0">No files uploaded.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
