@@ -248,6 +248,10 @@ def test_unsynchronized_dataset_page_passes_search_filters_to_service(
     )
 
     assert response.status_code == 200
+    body = response.get_data(as_text=True)
+
+    assert 'value="Simulation"' in body
+    assert 'value="PC"' in body
     assert received["dataset"].id == dataset_id
     assert received["query"] == "pixel"
     assert received["genre"] == "Arcade"
