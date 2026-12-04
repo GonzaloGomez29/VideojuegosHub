@@ -151,10 +151,7 @@ def test_doi_landing_page_passes_search_filters_to_dataset_service(
         fake_get_videogames,
     )
 
-    response = test_client.get(
-        "/doi/10.1234/searchable/"
-        "?query=orbit&genre=Simulation&platform=PC"
-    )
+    response = test_client.get("/doi/10.1234/searchable/" "?query=orbit&genre=Simulation&platform=PC")
 
     assert response.status_code == 200
     assert received["dataset"].ds_meta_data.title == "Searchable dataset"
@@ -192,10 +189,7 @@ def test_doi_landing_page_displays_videogame_filters_and_results(
         lambda dataset, query="", genre="", platform="": videogames,
     )
 
-    response = test_client.get(
-        "/doi/10.1234/videogames/"
-        "?query=orbit&genre=Simulation&platform=PC"
-    )
+    response = test_client.get("/doi/10.1234/videogames/" "?query=orbit&genre=Simulation&platform=PC")
     body = response.get_data(as_text=True)
 
     assert response.status_code == 200
@@ -242,10 +236,7 @@ def test_unsynchronized_dataset_page_passes_search_filters_to_service(
         fake_get_videogames,
     )
 
-    response = test_client.get(
-        f"/dataset/unsynchronized/{dataset_id}/"
-        "?query=pixel&genre=Arcade&platform=Android"
-    )
+    response = test_client.get(f"/dataset/unsynchronized/{dataset_id}/" "?query=pixel&genre=Arcade&platform=Android")
 
     assert response.status_code == 200
     body = response.get_data(as_text=True)

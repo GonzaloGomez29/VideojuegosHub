@@ -6,8 +6,8 @@ import shutil
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
-from zipfile import ZipFile
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 from werkzeug.datastructures import FileStorage
@@ -90,13 +90,7 @@ def test_get_uvlhub_doi_builds_a_url_from_the_configured_domain(test_app, clean_
 
 
 def test_get_videogames_reads_dataset_files_and_applies_filters():
-    dataset = SimpleNamespace(
-        hubfiles=[
-            SimpleNamespace(
-                get_path=lambda: EXAMPLES_DIR / "valid-videogames.csv"
-            )
-        ]
-    )
+    dataset = SimpleNamespace(hubfiles=[SimpleNamespace(get_path=lambda: EXAMPLES_DIR / "valid-videogames.csv")])
 
     games = DataSetService().get_videogames(
         dataset,

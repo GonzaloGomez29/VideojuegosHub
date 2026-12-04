@@ -11,14 +11,12 @@ from splent_framework.services.BaseService import BaseService
 from werkzeug.utils import secure_filename
 
 from app.features.dataset.csv_metrics import compute_metrics
+from app.features.dataset.csv_reader import read_videogames
 from app.features.dataset.csv_validator import (
     CSVValidationError,
     has_csv_extension,
     validate_csv_file,
 )
-from app.features.dataset.csv_reader import read_videogames
-from app.features.dataset.videogame_filter import filter_videogames
-
 from app.features.dataset.models import DataSet, DSMetaData, DSViewRecord
 from app.features.dataset.repositories import (
     AuthorRepository,
@@ -29,6 +27,7 @@ from app.features.dataset.repositories import (
     DSMetricsRepository,
     DSViewRecordRepository,
 )
+from app.features.dataset.videogame_filter import filter_videogames
 from app.features.hubfile.repositories import (
     HubfileDownloadRecordRepository,
     HubfileRepository,

@@ -65,9 +65,7 @@ def test_read_videogames_rejects_an_invalid_csv():
     with pytest.raises(CSVValidationError) as error:
         read_videogames([EXAMPLES_DIR / "invalid-rating.csv"])
 
-    assert error.value.errors == [
-        "Line 2: 'rating' must be between 0 and 10 (got '10.5')"
-    ]
+    assert error.value.errors == ["Line 2: 'rating' must be between 0 and 10 (got '10.5')"]
 
 
 def test_read_videogames_reports_an_unreadable_file(tmp_path):

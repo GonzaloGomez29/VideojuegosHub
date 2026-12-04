@@ -188,22 +188,14 @@ def test_dataset_page_applies_and_preserves_video_game_filters():
         host = get_host_for_selenium_testing()
         driver.get(f"{host}/doi/{SAMPLE_DOI}/")
 
-        form = WebDriverWait(driver, 15).until(
-            EC.presence_of_element_located(
-                (By.ID, "videogame-filters")
-            )
-        )
+        form = WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.ID, "videogame-filters")))
 
         query = form.find_element(By.NAME, "query")
         genre = Select(form.find_element(By.NAME, "genre"))
         platform = Select(form.find_element(By.NAME, "platform"))
 
-        assert "Simulation" in [
-            option.text for option in genre.options
-        ]
-        assert "PC" in [
-            option.text for option in platform.options
-        ]
+        assert "Simulation" in [option.text for option in genre.options]
+        assert "PC" in [option.text for option in platform.options]
 
         query.send_keys("orbit")
         genre.select_by_visible_text("Simulation")
@@ -213,19 +205,11 @@ def test_dataset_page_applies_and_preserves_video_game_filters():
             'button[type="submit"]',
         ).click()
 
-        WebDriverWait(driver, 15).until(
-            EC.url_contains("query=orbit")
-        )
+        WebDriverWait(driver, 15).until(EC.url_contains("query=orbit"))
 
-        assert driver.find_element(By.NAME, "query").get_attribute(
-            "value"
-        ) == "orbit"
-        assert Select(
-            driver.find_element(By.NAME, "genre")
-        ).first_selected_option.text == "Simulation"
-        assert Select(
-            driver.find_element(By.NAME, "platform")
-        ).first_selected_option.text == "PC"
+        assert driver.find_element(By.NAME, "query").get_attribute("value") == "orbit"
+        assert Select(driver.find_element(By.NAME, "genre")).first_selected_option.text == "Simulation"
+        assert Select(driver.find_element(By.NAME, "platform")).first_selected_option.text == "PC"
     finally:
         close_driver(driver)
 

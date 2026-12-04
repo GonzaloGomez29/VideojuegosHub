@@ -177,5 +177,5 @@ def get_unsynchronized_dataset(dataset_id):
         selected_genre=genre,
         selected_platform=platform,
         genres=sorted(GENRES),
-        platforms=sorted(PLATFORMS)
+        platforms=sorted(PLATFORMS),
     )

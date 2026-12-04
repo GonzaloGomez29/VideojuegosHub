@@ -2,7 +2,6 @@ import pytest
 
 from app.features.dataset.videogame_filter import filter_videogames
 
-
 pytestmark = pytest.mark.unit
 
 VIDEOGAMES = [
