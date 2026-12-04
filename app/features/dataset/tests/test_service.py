@@ -6,6 +6,7 @@ import shutil
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
@@ -86,6 +87,19 @@ def test_get_uvlhub_doi_builds_a_url_from_the_configured_domain(test_app, clean_
         dataset = _make_dataset(owner, title="Published", doi="10.1234/published")
 
         assert DataSetService().get_uvlhub_doi(dataset) == "http://uvlhub.test/doi/10.1234/published"
+
+
+def test_get_videogames_reads_dataset_files_and_applies_filters():
+    dataset = SimpleNamespace(hubfiles=[SimpleNamespace(get_path=lambda: EXAMPLES_DIR / "valid-videogames.csv")])
+
+    games = DataSetService().get_videogames(
+        dataset,
+        query="orbit",
+        genre="Simulation",
+        platform="PC",
+    )
+
+    assert [game["title"] for game in games] == ["Orbit Garden"]
 
 
 def test_dsmetadata_service_updates_and_finds_by_doi(test_app, clean_database):
