@@ -16,6 +16,9 @@ from app.features.dataset.csv_validator import (
     has_csv_extension,
     validate_csv_file,
 )
+from app.features.dataset.csv_reader import read_videogames
+from app.features.dataset.videogame_filter import filter_videogames
+
 from app.features.dataset.models import DataSet, DSMetaData, DSViewRecord
 from app.features.dataset.repositories import (
     AuthorRepository,
@@ -98,6 +101,23 @@ class DataSetService(BaseService):
 
     def total_dataset_views(self) -> int:
         return self.dsviewrecord_repostory.total_dataset_views()
+
+    def get_videogames(
+        self,
+        dataset,
+        query="",
+        genre="",
+        platform="",
+    ):
+        paths = [hubfile.get_path() for hubfile in dataset.hubfiles]
+        videogames = read_videogames(paths)
+
+        return filter_videogames(
+            videogames,
+            query=query,
+            genre=genre,
+            platform=platform,
+        )
 
     def create_from_form(self, form, current_user) -> DataSet:
         filenames = form.files.data
