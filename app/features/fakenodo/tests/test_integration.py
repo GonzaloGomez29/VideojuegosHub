@@ -67,7 +67,9 @@ def test_create_deposition_without_metadata_returns_400(test_client, kwargs):
     assert_error(test_client.post(BASE, **kwargs), 400)
 
 
-@pytest.mark.parametrize("body", [[123], [], "metadata", 42, None], ids=["list", "empty-list", "string", "number", "null"])
+@pytest.mark.parametrize(
+    "body", [[123], [], "metadata", 42, None], ids=["list", "empty-list", "string", "number", "null"]
+)
 def test_create_deposition_with_non_object_body_returns_400(test_client, body):
     response = test_client.post(BASE, data=json.dumps(body), content_type="application/json")
     assert_error(response, 400)
