@@ -14,6 +14,7 @@ from flask import (
 from flask_login import current_user, login_required
 
 from app.features.dataset import dataset_bp
+from app.features.dataset.csv_validator import GENRES, PLATFORMS
 from app.features.dataset.forms import DataSetForm
 from app.features.dataset.services import (
     DataSetService,
@@ -137,6 +138,8 @@ def subdomain_index(doi):
             query=query,
             selected_genre=genre,
             selected_platform=platform,
+            genres=sorted(GENRES),
+            platforms=sorted(PLATFORMS),
         )
     )
 

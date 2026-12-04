@@ -7,7 +7,8 @@ file endpoints) as well as the ``/api/v1/datasets`` REST resource.
 import hashlib
 import io
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -160,6 +161,56 @@ def test_doi_landing_page_passes_search_filters_to_dataset_service(
     assert received["query"] == "orbit"
     assert received["genre"] == "Simulation"
     assert received["platform"] == "PC"
+
+
+def test_doi_landing_page_displays_videogame_filters_and_results(
+    test_client,
+    monkeypatch,
+):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        _make_dataset(
+            user_id,
+            title="Video games dataset",
+            doi="10.1234/videogames",
+        )
+
+    videogames = [
+        {
+            "title": "Orbit Garden",
+            "developer": "Example Studio",
+            "genres": ["Simulation", "Sandbox"],
+            "price": Decimal("19.99"),
+            "release_date": date(2023, 5, 12),
+            "rating": Decimal("8.5"),
+            "platforms": ["PC", "PS5"],
+        }
+    ]
+
+    monkeypatch.setattr(
+        "app.features.dataset.routes.dataset_service.get_videogames",
+        lambda dataset, query="", genre="", platform="": videogames,
+    )
+
+    response = test_client.get(
+        "/doi/10.1234/videogames/"
+        "?query=orbit&genre=Simulation&platform=PC"
+    )
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert 'id="videogame-filters"' in body
+    assert 'name="query"' in body
+    assert 'value="orbit"' in body
+    assert 'name="genre"' in body
+    assert 'name="platform"' in body
+    assert 'id="videogame-results"' in body
+    assert "Orbit Garden" in body
+    assert "Example Studio" in body
+    assert "Simulation" in body
+    assert "PC" in body
+    assert "19.99" in body
+    assert "8.5" in body
 
 
 def test_unsynchronized_dataset_page_passes_search_filters_to_service(
