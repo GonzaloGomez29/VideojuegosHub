@@ -42,7 +42,11 @@ def serialize_deposition(deposition: FakenodoDeposition) -> dict:
 @fakenodo_bp.route("", methods=["POST"])
 @fakenodo_bp.route("/", methods=["POST"])
 def create_deposition():
-    body = request.get_json(silent=True) or {}
+    body = request.get_json(silent=True)
+    if body is None:
+        body = {}
+    elif not isinstance(body, dict):
+        raise FakenodoError(400, "Request body must be a JSON object")
     deposition = fakenodo_service.create_deposition(body.get("metadata"))
     return jsonify(serialize_deposition(deposition)), 201
 
