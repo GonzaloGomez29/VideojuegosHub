@@ -29,13 +29,12 @@ DATASETS_BY_OWNER = {
 }
 ALL_SEEDED_TITLES = set().union(*DATASETS_BY_OWNER.values())
 
-# "Sample dataset 1" and the three UVL files seeded under it.
+# "Sample dataset 1" and its seeded video game CSV file.
 SAMPLE_DOI = "10.1234/dataset1"
 SAMPLE_TITLE = "Sample dataset 1"
 SAMPLE_DESCRIPTION = "Description for dataset 1"
 SAMPLE_AUTHOR = "Author 1"
-SAMPLE_FILES = {"file1.uvl", "file2.uvl", "file3.uvl"}
-
+SAMPLE_FILES = {"videogames-dataset-1.csv"}
 LOGGED_IN = (By.CSS_SELECTOR, 'a[href="/logout"]')
 
 
@@ -136,7 +135,7 @@ def test_upload_page_offers_the_dataset_metadata_form():
         close_driver(driver)
 
 
-def test_dataset_page_shows_the_metadata_and_uvl_files_behind_its_doi():
+def test_dataset_page_shows_the_metadata_and_csv_file_behind_its_doi():
     driver = initialize_driver()
     try:
         host = get_host_for_selenium_testing()
@@ -152,7 +151,7 @@ def test_dataset_page_shows_the_metadata_and_uvl_files_behind_its_doi():
         # Uploaded by: the profile of the seeded owner.
         assert "Doe, John" in body
 
-        # Each UVL file is listed as "<name>" over its "(<size>)".
+# The CSV file is listed as "<name>" over its "(<size>)".
         files = {
             cell.text.splitlines()[0].strip()
             for cell in driver.find_elements(By.CSS_SELECTOR, ".list-group-item div.col-8")
@@ -200,9 +199,16 @@ def test_dataset_page_applies_and_preserves_video_game_filters():
         query.send_keys("orbit")
         genre.select_by_visible_text("Simulation")
         platform.select_by_visible_text("PC")
-        form.find_element(
+        submit_button = form.find_element(
             By.CSS_SELECTOR,
             'button[type="submit"]',
+        )
+        driver.execute_script(
+            "arguments[0].scrollIntoView({block: 'center', behavior: 'instant'});",
+            submit_button,
+        )
+        WebDriverWait(driver, 15).until(
+            EC.element_to_be_clickable(submit_button)
         ).click()
 
         WebDriverWait(driver, 15).until(EC.url_contains("query=orbit"))
