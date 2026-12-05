@@ -83,8 +83,6 @@ class DataSetSeeder(BaseSeeder):
         ]
         seeded_datasets = self.seed(datasets)
 
-        # Assume there are 12 UVL files, create corresponding FMMetaData and FeatureModel
-
         # Attach one example video game CSV directly to each dataset
         load_dotenv()
         working_dir = os.getenv("WORKING_DIR", "")
