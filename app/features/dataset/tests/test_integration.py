@@ -507,6 +507,32 @@ def test_created_dataset_stores_and_shows_its_videogame_metrics(test_client, mon
     assert "Syntax check" not in page
 
 
+def test_dataset_page_omits_uvl_specific_file_actions(test_client):
+    user_id = _signup(test_client)
+
+    with test_client.application.app_context():
+        dataset = _make_dataset(
+            user_id,
+            title="Legacy dataset",
+            doi="10.1234/legacy",
+        )
+        file_id = _attach_file(dataset).id
+
+    response = test_client.get("/doi/10.1234/legacy/")
+    page = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert f"/file/download/{file_id}" in page
+    assert "Syntax check" not in page
+    assert "Glencoe" not in page
+    assert "DIMACS" not in page
+    assert "SPLOT" not in page
+    assert "/flamapy/check_uvl/" not in page
+    assert "/flamapy/to_glencoe/" not in page
+    assert "/flamapy/to_cnf/" not in page
+    assert "/flamapy/to_splot/" not in page
+
+
 def test_create_dataset_rejects_missing_csv(test_client):
     _signup(test_client)
 
