@@ -43,3 +43,56 @@ def test_upload_file_stores_descriptor(service):
     assert descriptor["filesize"] == 3
     assert descriptor["checksum"] == "900150983cd24fb0d6963f7d28e17f72"  # md5("abc")
     assert service.get_deposition(deposition.id).files == [descriptor]
+
+
+def test_update_metadata_does_not_change_published_identifiers(service):
+    deposition = service.create_deposition(METADATA)
+    service.upload_file(deposition.id, "games.csv", b"abc")
+    published = service.publish(deposition.id)
+    doi = published.doi
+    conceptdoi = published.conceptdoi
+
+    updated = service.update_metadata(deposition.id, {"title": "Updated"})
+
+    assert updated.deposition_metadata == {"title": "Updated"}
+    assert updated.doi == doi
+    assert updated.conceptdoi == conceptdoi
+
+
+def test_published_deposition_rejects_file_changes(service):
+    deposition = service.create_deposition(METADATA)
+    service.upload_file(deposition.id, "games.csv", b"abc")
+    service.publish(deposition.id)
+
+    with pytest.raises(FakenodoError) as error:
+        service.upload_file(deposition.id, "replacement.csv", b"new")
+
+    assert error.value.status == 400
+
+
+def test_new_version_copies_content_and_preserves_concept(service):
+    deposition = service.create_deposition(METADATA)
+    service.upload_file(deposition.id, "games.csv", b"abc")
+    published = service.publish(deposition.id)
+
+    draft = service.create_new_version(deposition.id)
+
+    assert draft.id != published.id
+    assert draft.state == "unsubmitted"
+    assert draft.doi is None
+    assert draft.conceptrecid == published.conceptrecid
+    assert draft.conceptdoi == published.conceptdoi
+    assert draft.deposition_metadata == published.deposition_metadata
+    assert draft.files == published.files
+
+
+def test_published_new_version_gets_its_own_doi(service):
+    deposition = service.create_deposition(METADATA)
+    service.upload_file(deposition.id, "games.csv", b"abc")
+    published = service.publish(deposition.id)
+    draft = service.create_new_version(deposition.id)
+
+    new_version = service.publish(draft.id)
+
+    assert new_version.doi != published.doi
+    assert new_version.conceptdoi == published.conceptdoi
