@@ -360,8 +360,6 @@ class DataSetService(BaseService):
             deposition_id = zenodo_data.get("id")
             self.update_dsmetadata(dataset.ds_meta_data_id, deposition_id=deposition_id)
             try:
-                for feature_model in dataset.feature_models:
-                    zenodo.upload_file(dataset, deposition_id, feature_model)
                 for hubfile in dataset.hubfiles:
                     zenodo.upload_hubfile(dataset, deposition_id, hubfile, user=current_user)
                 zenodo.publish_deposition(deposition_id)

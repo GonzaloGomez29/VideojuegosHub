@@ -11,7 +11,7 @@ Note on request sequencing. The result list is rendered client side by
 per filter event (input or change). The client keeps a single in-flight
 request and aborts it (via an AbortController) whenever a new event starts
 another one, so only the response to the latest query can repaint the list.
-Typing "file7" still issues five requests, but the superseded ones are
+Typing "dataset 3" issues several requests, but the superseded ones are
 cancelled and the page settles on the result of the full query.
 """
 
@@ -35,9 +35,8 @@ SEEDED_DATASET_TITLES = {
 }
 SEEDED_DATASET_COUNT = len(SEEDED_DATASET_TITLES)
 
-# "file7.uvl" is the only seeded UVL file whose name contains "file7", and it
-# belongs to "Sample dataset 3", so this query matches exactly one dataset.
-NARROWING_QUERY = "file7"
+# Only "Sample dataset 3" contains the full query in its seeded metadata.
+NARROWING_QUERY = "videogames-dataset-3"
 NARROWING_QUERY_TITLE = "Sample dataset 3"
 UNMATCHED_QUERY = "nonexistentquery"
 

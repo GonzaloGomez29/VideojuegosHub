@@ -16,7 +16,6 @@ import pytest
 from app.features.auth.repositories import UserRepository
 from app.features.dataset.models import DataSet, PublicationType
 from app.features.dataset.repositories import DataSetRepository, DOIMappingRepository, DSMetaDataRepository
-from app.features.featuremodel.repositories import FeatureModelRepository, FMMetaDataRepository
 from app.features.hubfile.repositories import HubfileRepository
 from app.features.hubfile.services import HubfileService
 
@@ -52,15 +51,13 @@ def _make_dataset(user_id, title="Sample dataset", doi=None, tags="tag1,tag2"):
     )
 
 
-def _attach_file(dataset, name="file1.uvl", size=2048):
-    fm_meta = FMMetaDataRepository().create(
-        uvl_filename=name,
-        title="Feature model",
-        description="A feature model",
-        publication_type=PublicationType.SOFTWARE_DOCUMENTATION,
+def _attach_file(dataset, name="games.csv", size=2048):
+    return HubfileRepository().create(
+        name=name,
+        checksum="deadbeef",
+        size=size,
+        dataset_id=dataset.id,
     )
-    feature_model = FeatureModelRepository().create(data_set_id=dataset.id, fm_meta_data_id=fm_meta.id)
-    return HubfileRepository().create(name=name, checksum="deadbeef", size=size, feature_model_id=feature_model.id)
 
 
 def test_upload_page_redirects_anonymous_visitors_to_login(test_client):
@@ -431,7 +428,6 @@ def test_create_dataset_stores_and_associates_uploaded_csv(test_client, monkeypa
     assert response.status_code == 200
     with test_client.application.app_context():
         dataset = DataSet.query.filter_by(user_id=owner_id).one()
-        assert dataset.feature_models == []
         assert len(dataset.hubfiles) == 1
         hubfile = dataset.hubfiles[0]
         assert hubfile.name == "games_1.csv"
@@ -505,6 +501,39 @@ def test_created_dataset_stores_and_shows_its_videogame_metrics(test_client, mon
     assert "games.csv" in page
     assert f"/file/download/{file_id}" in page
     assert "Syntax check" not in page
+
+
+def test_dataset_page_omits_uvl_specific_file_actions(
+    test_client,
+    monkeypatch,
+):
+    user_id = _signup(test_client)
+
+    with test_client.application.app_context():
+        dataset = _make_dataset(
+            user_id,
+            title="Legacy dataset",
+            doi="10.1234/legacy",
+        )
+        file_id = _attach_file(dataset).id
+
+    monkeypatch.setattr(
+        "app.features.dataset.routes.dataset_service.get_videogames",
+        lambda dataset, query="", genre="", platform="": [],
+    )
+    response = test_client.get("/doi/10.1234/legacy/")
+    page = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert f"/file/download/{file_id}" in page
+    assert "Syntax check" not in page
+    assert "Glencoe" not in page
+    assert "DIMACS" not in page
+    assert "SPLOT" not in page
+    assert "/flamapy/check_uvl/" not in page
+    assert "/flamapy/to_glencoe/" not in page
+    assert "/flamapy/to_cnf/" not in page
+    assert "/flamapy/to_splot/" not in page
 
 
 def test_create_dataset_rejects_missing_csv(test_client):
@@ -770,8 +799,7 @@ def test_create_dataset_keeps_files_when_commit_succeeds_but_raises(test_client,
 
 
 def test_temp_file_delete_redirects_anonymous_visitors_to_login(test_client):
-    response = test_client.post("/dataset/file/delete", json={"file": "model.uvl"}, follow_redirects=False)
-
+    response = test_client.post("/dataset/file/delete", json={"file": "games.csv"}, follow_redirects=False)
     assert response.status_code == 302
     assert "/login" in response.headers["Location"]
 
@@ -780,9 +808,8 @@ def test_api_lists_every_dataset_with_its_files(test_client):
     user_id = _signup(test_client)
     with test_client.application.app_context():
         first = _make_dataset(user_id, title="First dataset", doi="10.1234/first")
-        file_id = _attach_file(first, name="file1.uvl", size=2048).id
+        file_id = _attach_file(first, name="games.csv", size=2048).id
         _make_dataset(user_id, title="Second dataset")
-
     response = test_client.get("/api/v1/datasets/")
     payload = response.get_json()
 
@@ -791,7 +818,7 @@ def test_api_lists_every_dataset_with_its_files(test_client):
 
     published = next(item for item in payload["items"] if item["name"] == "First dataset")
     assert published["doi"].endswith("/doi/10.1234/first")
-    assert published["files"] == [{"file_id": file_id, "file_name": "file1.uvl", "size": "2.0 KB"}]
+    assert published["files"] == [{"file_id": file_id, "file_name": "games.csv", "size": "2.0 KB"}]
     assert "created" in published
 
 

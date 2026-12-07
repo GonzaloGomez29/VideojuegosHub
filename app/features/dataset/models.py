@@ -117,7 +117,7 @@ class DataSet(db.Model):
         return self.ds_meta_data.title
 
     def files(self):
-        return [file for fm in self.feature_models for file in fm.files] + list(self.hubfiles)
+        return list(self.hubfiles)
 
     def delete(self):
         db.session.delete(self)

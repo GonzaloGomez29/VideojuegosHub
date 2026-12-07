@@ -26,7 +26,7 @@ SEEDED_DATASET_TITLES = {
     "Sample dataset 4",
 }
 SEEDED_DATASET_COUNT = 4
-SEEDED_FILE_COUNT = 12  # The seeders attach one UVL file to each of the 12 feature models
+SEEDED_FILE_COUNT = 4  # The seeders attach one UVL file to each of the 12 feature models
 LATEST_DATASETS_SHOWN = 5
 
 # The statistics card carries no id, so anchor on its heading instead of on a
