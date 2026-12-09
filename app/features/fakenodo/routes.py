@@ -34,6 +34,8 @@ def serialize_deposition(deposition: FakenodoDeposition) -> dict:
             "self": url_for("fakenodo.get_deposition", deposition_id=deposition_id, _external=True),
             "files": url_for("fakenodo.upload_file", deposition_id=deposition_id, _external=True),
             "publish": url_for("fakenodo.publish_deposition", deposition_id=deposition_id, _external=True),
+            "newversion": url_for("fakenodo.create_new_version", deposition_id=deposition_id, _external=True),
+            "latest_draft": url_for("fakenodo.get_deposition", deposition_id=deposition_id, _external=True),
             "html": url_for("fakenodo.view_record", deposition_id=deposition_id, _external=True),
         },
     }
@@ -62,6 +64,15 @@ def get_deposition(deposition_id: int):
     return jsonify(serialize_deposition(fakenodo_service.get_deposition(deposition_id))), 200
 
 
+@fakenodo_bp.route("/<int:deposition_id>", methods=["PUT"])
+def update_deposition(deposition_id: int):
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise FakenodoError(400, "Request body must be a JSON object")
+    deposition = fakenodo_service.update_metadata(deposition_id, body.get("metadata"))
+    return jsonify(serialize_deposition(deposition)), 200
+
+
 @fakenodo_bp.route("/<int:deposition_id>", methods=["DELETE"])
 def delete_deposition(deposition_id: int):
     fakenodo_service.delete_deposition(deposition_id)
@@ -84,6 +95,12 @@ def upload_file(deposition_id: int):
 def publish_deposition(deposition_id: int):
     deposition = fakenodo_service.publish(deposition_id)
     return jsonify(serialize_deposition(deposition)), 202
+
+
+@fakenodo_bp.route("/<int:deposition_id>/actions/newversion", methods=["POST"])
+def create_new_version(deposition_id: int):
+    deposition = fakenodo_service.create_new_version(deposition_id)
+    return jsonify(serialize_deposition(deposition)), 201
 
 
 @fakenodo_bp.route("/records/<int:deposition_id>", methods=["GET"])

@@ -209,6 +209,95 @@ def test_publish_unknown_deposition_returns_404(test_client):
     assert_error(test_client.post(f"{BASE}/9999/actions/publish"), 404)
 
 
+# --- PUT /<id> and POST /<id>/actions/newversion ---------------------------
+
+
+def test_updating_published_metadata_keeps_the_same_dois(test_client):
+    created = create_deposition(test_client)
+    upload_file(test_client, created["id"])
+    published = test_client.post(f"{BASE}/{created['id']}/actions/publish").get_json()
+    updated_metadata = {**METADATA, "title": "Updated title"}
+
+    response = test_client.put(
+        f"{BASE}/{created['id']}",
+        json={"metadata": updated_metadata},
+    )
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["metadata"] == updated_metadata
+    assert body["doi"] == published["doi"]
+    assert body["conceptdoi"] == published["conceptdoi"]
+
+    republished = test_client.post(f"{BASE}/{created['id']}/actions/publish").get_json()
+    assert republished["doi"] == published["doi"]
+    assert republished["conceptdoi"] == published["conceptdoi"]
+
+
+def test_uploading_a_file_to_a_published_deposition_returns_400(test_client):
+    created = create_deposition(test_client)
+    upload_file(test_client, created["id"])
+    test_client.post(f"{BASE}/{created['id']}/actions/publish")
+
+    response = upload_file(test_client, created["id"], name="replacement.csv")
+
+    assert_error(response, 400)
+
+
+def test_newversion_creates_a_draft_with_the_same_concept(test_client):
+    created = create_deposition(test_client)
+    upload_file(test_client, created["id"])
+    published = test_client.post(f"{BASE}/{created['id']}/actions/publish").get_json()
+
+    response = test_client.post(f"{BASE}/{created['id']}/actions/newversion")
+
+    assert response.status_code == 201
+    draft = response.get_json()
+    assert draft["id"] != published["id"]
+    assert draft["state"] == "unsubmitted"
+    assert draft["doi"] is None
+    assert draft["conceptrecid"] == published["conceptrecid"]
+    assert draft["conceptdoi"] == published["conceptdoi"]
+    assert draft["metadata"] == published["metadata"]
+    assert draft["files"] == published["files"]
+    assert response.get_json()["links"]["latest_draft"].endswith(f"{BASE}/{draft['id']}")
+
+
+def test_publishing_newversion_assigns_a_new_doi_and_keeps_conceptdoi(test_client):
+    created = create_deposition(test_client)
+    upload_file(test_client, created["id"])
+    published = test_client.post(f"{BASE}/{created['id']}/actions/publish").get_json()
+    draft = test_client.post(f"{BASE}/{created['id']}/actions/newversion").get_json()
+    replacement = upload_file(
+        test_client,
+        draft["id"],
+        name="replacement.csv",
+        content=b"title,genre\nNew Game,Action\n",
+    )
+    assert replacement.status_code == 201
+
+    response = test_client.post(f"{BASE}/{draft['id']}/actions/publish")
+
+    assert response.status_code == 202
+    new_version = response.get_json()
+    assert new_version["doi"] != published["doi"]
+    assert new_version["doi"] == f"10.5072/fakenodo.{draft['id']}"
+    assert new_version["conceptdoi"] == published["conceptdoi"]
+    assert [file["filename"] for file in new_version["files"]] == [
+        "games.csv",
+        "replacement.csv",
+    ]
+
+
+def test_newversion_requires_a_published_deposition(test_client):
+    created = create_deposition(test_client)
+
+    assert_error(
+        test_client.post(f"{BASE}/{created['id']}/actions/newversion"),
+        400,
+    )
+
+
 # --- GET /records/<id> ------------------------------------------------------
 
 

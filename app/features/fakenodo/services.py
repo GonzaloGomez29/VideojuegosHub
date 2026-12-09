@@ -1,5 +1,6 @@
 import hashlib
 import uuid
+from copy import deepcopy
 
 from splent_framework.services.BaseService import BaseService
 
@@ -47,6 +48,11 @@ class FakenodoService(BaseService):
 
     def upload_file(self, deposition_id: int, name: str, content: bytes) -> dict:
         deposition = self.get_deposition(deposition_id)
+        if deposition.is_published:
+            raise FakenodoError(
+                400,
+                "Files of a published deposition cannot be changed; create a new version",
+            )
         if not name:
             raise FakenodoError(400, "Missing file name")
 
@@ -60,6 +66,30 @@ class FakenodoService(BaseService):
         deposition.files = [*deposition.files, file_descriptor]
         self.repository.session.commit()
         return file_descriptor
+
+    def update_metadata(self, deposition_id: int, metadata) -> FakenodoDeposition:
+        deposition = self.get_deposition(deposition_id)
+        if not isinstance(metadata, dict):
+            raise FakenodoError(400, "Missing or invalid 'metadata' object")
+
+        deposition.deposition_metadata = metadata
+        self.repository.session.commit()
+        return deposition
+
+    def create_new_version(self, deposition_id: int) -> FakenodoDeposition:
+        deposition = self.get_deposition(deposition_id)
+        if not deposition.is_published:
+            raise FakenodoError(400, "Only a published deposition can be versioned")
+
+        new_version = self.repository.create(
+            commit=False,
+            conceptrecid=deposition.conceptrecid,
+            conceptdoi=deposition.conceptdoi,
+            deposition_metadata=deepcopy(deposition.deposition_metadata),
+            files=deepcopy(deposition.files),
+        )
+        self.repository.session.commit()
+        return new_version
 
     def publish(self, deposition_id: int) -> FakenodoDeposition:
         deposition = self.get_deposition(deposition_id)
