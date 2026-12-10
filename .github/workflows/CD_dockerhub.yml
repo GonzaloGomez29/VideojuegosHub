@@ -1,40 +1,76 @@
 # ----------------------------------------------------------------------------
 # Publish image in Docker Hub Workflow
-# This workflow builds and pushes a Docker image to Docker Hub whenever
-# a new release is published on GitHub.
+# Construye y publica la imagen de producción en Docker Hub cada vez que se
+# sube un tag de versión semántica (vMAJOR.MINOR.PATCH) que apunte a main.
+#
+# Se lanza con el push del tag y no con la Release: CD_release crea la Release
+# con GITHUB_TOKEN, y GitHub no lanza otros workflows a partir de eventos
+# creados con ese token, así que "release: published" nunca llegaba a ocurrir.
 # ----------------------------------------------------------------------------
 
 name: Publish image in Docker Hub
 
 on:
-  release:
-    # Trigger only when a release is published
-    types: [published]
+  push:
+    tags:
+      - 'v*.*.*'
 
 jobs:
   push_to_registry:
     runs-on: ubuntu-24.04
 
-    steps:
-      
-      # Step 1: Check out the repository code
-      - uses: actions/checkout@v5
+    env:
+      DOCKER_USER: ${{ secrets.DOCKER_USER }}
+      DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
 
-      # Step 2: Log in to Docker Hub using secrets
+    steps:
+
+      # Step 1: Sin credenciales de Docker Hub no se publica nada, pero el
+      # workflow no falla: basta con configurar los secrets para activarlo.
+      - name: Comprobar secrets de Docker Hub
+        id: secrets
+        run: |
+          if [ -z "$DOCKER_USER" ] || [ -z "$DOCKER_PASSWORD" ]; then
+            echo "::notice::DOCKER_USER o DOCKER_PASSWORD no están configurados; no se publica la imagen"
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Step 2: Checkout con todo el historial para poder comprobar main
+      - name: Checkout
+        if: steps.secrets.outputs.configured == 'true'
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Step 3: Igual que CD_release, solo se publican tags que estén en main
+      - name: Comprobar que el tag está en main
+        if: steps.secrets.outputs.configured == 'true'
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::El tag ${GITHUB_REF_NAME} no apunta a un commit de main"
+            exit 1
+          fi
+
+      # Step 4: Log in to Docker Hub using secrets
       - name: Log in to Docker Hub
+        if: steps.secrets.outputs.configured == 'true'
         uses: docker/login-action@v3.6.0
         with:
           username: ${{ secrets.DOCKER_USER }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
-      # Step 3: Build and push the Docker image
+      # Step 5: Build and push the Docker image
       - name: Build and push Docker image
+        if: steps.secrets.outputs.configured == 'true'
         run: |
-          TAG=${{ github.event.release.tag_name }}
-          IMAGE=${{ secrets.DOCKER_USER }}/uvlhub
+          TAG="${GITHUB_REF_NAME}"
+          IMAGE="${DOCKER_USER}/videojuegoshub"
 
-          docker build --build-arg VERSION_TAG=$TAG -t $IMAGE:$TAG -f docker/images/Dockerfile.prod .
-          docker push $IMAGE:$TAG
+          docker build --build-arg VERSION_TAG="$TAG" -t "$IMAGE:$TAG" -f docker/images/Dockerfile.prod .
+          docker push "$IMAGE:$TAG"
 
-          docker tag $IMAGE:$TAG $IMAGE:latest
-          docker push $IMAGE:latest
+          docker tag "$IMAGE:$TAG" "$IMAGE:latest"
+          docker push "$IMAGE:latest"

@@ -1,32 +1,44 @@
 # ----------------------------------------------------------------------------
-# Deploy on Webhook Workflow
-# This workflow triggers a deployment webhook only after the "Pytest"
-# workflow has successfully completed on the main branch.
+# Deploy on Render Workflow
+# Lanza el despliegue en Render a través de su deploy hook, solo cuando el
+# workflow "Pytest" termina con éxito tras un push a main.
+#
+# En Render el Auto-Deploy debe estar desactivado: así el despliegue lo lanza
+# este workflow y nunca se despliega una versión con los tests en rojo.
 # ----------------------------------------------------------------------------
 
-name: Deploy on Webhook
+name: Deploy on Render
 
 on:
   workflow_run:
     # Trigger this workflow only after "Pytest" completes
-    workflows: 
+    workflows:
       - "Pytest"
     types:
       - completed
 
 jobs:
   deploy:
-    # Run deployment only if the tests succeeded AND we're on the main branch
-    if: github.event.workflow_run.conclusion == 'success' && github.ref == 'refs/heads/main'
+    # En workflow_run, github.ref es siempre la rama por defecto del
+    # repositorio (trunk), no la del push: la rama hay que leerla del evento.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-24.04
 
     steps:
-      # Step: Trigger the external deployment webhook
-      - name: Trigger Deployment Webhook
+      # Step: Llamar al deploy hook de Render. Si el secret no está
+      # configurado, se avisa y se sale sin error.
+      - name: Trigger Render deploy hook
         env:
-          WEBHOOK_DOMAIN: ${{ secrets.WEBHOOK_DOMAIN }}
-          WEBHOOK_TOKEN: ${{ secrets.WEBHOOK_TOKEN }}
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
-          curl -X POST \
-            https://${{ secrets.WEBHOOK_DOMAIN }}/webhook/deploy \
-            -H "Authorization: Bearer ${{ secrets.WEBHOOK_TOKEN }}"
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::notice::RENDER_DEPLOY_HOOK_URL no está configurado; no se despliega"
+            exit 0
+          fi
+          # -f: falla si Render responde con un error HTTP.
+          # La URL no se imprime: quien la tenga puede lanzar despliegues.
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL" -o /dev/null
+          echo "Despliegue solicitado a Render"
