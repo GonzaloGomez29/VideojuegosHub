@@ -10,8 +10,12 @@ import os
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from threading import Thread
 
 import pytest
+import requests
+from bs4 import BeautifulSoup
+from werkzeug.serving import make_server
 
 from app.features.auth.repositories import UserRepository
 from app.features.dataset.models import DataSet, PublicationType
@@ -443,6 +447,81 @@ def test_create_dataset_stores_and_associates_uploaded_csv(test_client, monkeypa
         assert dataset.ds_meta_data.dataset_doi == "10.5281/zenodo.41"
         user = UserRepository().get_by_email("owner@example.com")
         assert not Path(user.temp_folder()).exists()
+
+
+def test_upload_publishes_to_fakenodo_and_links_to_its_record(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.delenv("ZENODO_ACCESS_TOKEN", raising=False)
+    owner_id = _signup(test_client)
+    csv_contents = CSV_EXAMPLE.read_bytes()
+    upload = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(csv_contents), CSV_EXAMPLE.name)},
+        content_type="multipart/form-data",
+    )
+    assert upload.status_code == 200
+
+    server = make_server("127.0.0.1", 0, test_client.application, threaded=True)
+    server_thread = Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    try:
+        origin = f"http://127.0.0.1:{server.server_port}"
+        api_base = f"{origin}/fakenodo/api"
+        monkeypatch.setenv("ZENODO_API_URL", f"{api_base}/")
+        assert test_client.get("/zenodo/test").get_json() == {"success": True, "messages": []}
+        assert requests.get(api_base, timeout=5).json() == []
+
+        title = "Video games published to Fakenodo"
+        response = test_client.post(
+            "/dataset/upload",
+            data={
+                "title": title,
+                "desc": "A CSV published through the Zenodo client",
+                "publication_type": "none",
+                "files-0": upload.get_json()["filename"],
+            },
+        )
+        assert response.status_code == 200
+        assert response.get_json() == {"message": "Everything works!"}
+
+        with test_client.application.app_context():
+            dataset = DataSet.query.filter_by(user_id=owner_id).one()
+            deposition_id = dataset.ds_meta_data.deposition_id
+            doi = dataset.ds_meta_data.dataset_doi
+
+        deposition = requests.get(f"{api_base}/{deposition_id}", timeout=5)
+        assert deposition.status_code == 200
+        record = deposition.json()
+        assert record["submitted"] is True
+        assert record["metadata"]["title"] == title
+        assert doi == record["doi"] == f"10.5072/fakenodo.{deposition_id}"
+        (uploaded_file,) = record["files"]
+        assert uploaded_file["filename"] == CSV_EXAMPLE.name
+        assert uploaded_file["filesize"] == len(csv_contents)
+        assert uploaded_file["checksum"] == hashlib.md5(csv_contents).hexdigest()
+
+        page_path = f"/doi/{doi}/"
+        page = requests.get(f"{origin}{page_path}", timeout=5)
+        assert page.status_code == 200
+        record_url = f"{api_base}/records/{deposition_id}"
+        link = BeautifulSoup(page.text, "html.parser").find("a", href=record_url)
+        assert link is not None
+        assert link.get_text(strip=True) == record_url
+        record_page = requests.get(link["href"], timeout=5)
+        assert record_page.status_code == 200
+        assert title in record_page.text
+        assert doi in record_page.text
+
+        monkeypatch.setenv("ZENODO_API_URL", "http://web:5000/fakenodo/api")
+        proxied_page = test_client.get(page_path, base_url="http://localhost")
+        assert proxied_page.status_code == 200
+        public_url = f"http://localhost/fakenodo/api/records/{deposition_id}"
+        assert BeautifulSoup(proxied_page.text, "html.parser").find("a", href=public_url) is not None
+    finally:
+        server.shutdown()
+        server_thread.join()
+        server.server_close()
 
 
 def test_created_dataset_stores_and_shows_its_videogame_metrics(test_client, monkeypatch, tmp_path):
