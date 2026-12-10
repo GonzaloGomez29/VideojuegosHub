@@ -94,6 +94,7 @@ pyflakes==3.4.0
 Pygments==2.20.0
 PyMySQL==1.1.1
 pyOpenSSL==26.2.0
+pyotp==2.12.5
 pyparsing==3.3.2
 PySocks==1.7.1
 pytest==9.0.3
@@ -105,6 +106,7 @@ python-sat==0.1.8.dev17
 python-socketio==5.16.1
 pytokens==0.4.1
 pytz==2024.2
+qrcode==8.2
 PyYAML==6.0.3
 pyzmq==27.1.0
 redis==5.2.1

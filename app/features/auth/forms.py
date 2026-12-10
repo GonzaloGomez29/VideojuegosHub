@@ -16,3 +16,14 @@ class LoginForm(FlaskForm):
     password = PasswordField("Password", validators=[DataRequired()])
     remember_me = BooleanField("Remember me")
     submit = SubmitField("Login")
+
+
+class TwoFactorCodeForm(FlaskForm):
+    """One code field, used to log in, enable and disable 2FA."""
+
+    code = StringField(
+        "Authentication code",
+        validators=[DataRequired(), Length(max=32)],
+        render_kw={"autocomplete": "one-time-code"},
+    )
+    submit = SubmitField("Verify")

@@ -1,6 +1,6 @@
 from splent_framework.repositories.BaseRepository import BaseRepository
 
-from app.features.auth.models import User
+from app.features.auth.models import RecoveryCode, User
 
 
 class UserRepository(BaseRepository):
@@ -20,3 +20,14 @@ class UserRepository(BaseRepository):
 
     def get_by_email(self, email: str):
         return self.model.query.filter_by(email=email).first()
+
+
+class RecoveryCodeRepository(BaseRepository):
+    def __init__(self):
+        super().__init__(RecoveryCode)
+
+    def unused_for_user(self, user_id: int):
+        return self.model.query.filter_by(user_id=user_id, used_at=None).all()
+
+    def delete_for_user(self, user_id: int) -> None:
+        self.model.query.filter_by(user_id=user_id).delete(synchronize_session=False)
