@@ -6,34 +6,23 @@ seeded development database rather than the test database. Run with::
 
     rosemary test zenodo --e2e
 
-The feature's own route, ``/zenodo``, renders a template whose content
-block is empty, so there is nothing on it for a user to see. What is
-browsable is the connection check behind ``/zenodo/test``, which the
-dataset upload page calls on load, and the Zenodo record link that a
-synchronized dataset shows. That is what these tests drive.
-
-Two limits shape what can be asserted here:
-
-* this deployment has no ``ZENODO_ACCESS_TOKEN``, so the sandbox API
-  answers 403 and the check reports a failure. The tests assert the
-  contract of the answer and only inspect the failure text once the check
-  has actually reported a failure, so a configured token would not turn
-  them red;
-* the warning banner that the upload page is supposed to reveal when the
-  check fails never appears, because the script that calls the endpoint is
-  served from ``/zenodo/scripts/scripts.js`` and that URL 404s. It is not
-  covered here for that reason.
-
-Everything below is read-only: no deposition is ever created through the
-browser.
+The connection check behind ``/zenodo/test`` creates and deletes a draft.
+It can succeed with Fakenodo or with authenticated Zenodo. The link tests
+check which record the dataset page advertises for each seeded dataset.
 """
 
+import os
+from urllib.parse import urlsplit
+
 import pytest
+from dotenv import load_dotenv
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
 from tests.selenium_support import close_driver, get_host_for_selenium_testing, initialize_driver
+
+load_dotenv()
 
 pytestmark = pytest.mark.e2e
 
@@ -55,9 +44,25 @@ def _connection_check(driver, host):
     return driver.execute_async_script(FETCH_CONNECTION_CHECK)
 
 
-def _record_url(deposition_id):
-    # Development points at the Zenodo sandbox rather than production.
-    return f"https://sandbox.zenodo.org/records/{deposition_id}"
+def _record_url(host, deposition_id):
+    api_url = os.getenv("ZENODO_API_URL")
+    if not api_url:
+        zenodo_host = "zenodo.org" if os.getenv("FLASK_ENV") == "production" else "sandbox.zenodo.org"
+        return f"https://{zenodo_host}/records/{deposition_id}"
+
+    configured = urlsplit(api_url)
+    origin = f"{configured.scheme}://{configured.netloc}"
+    path = configured.path.rstrip("/")
+    prefix, _, suffix = path.rpartition("/api")
+    if suffix not in ("", "/deposit/depositions"):
+        return f"{origin}{path}/records/{deposition_id}"
+
+    # Compose exposes the embedded Fakenodo API at the browser's own origin.
+    if configured.netloc == "web:5000" and prefix == "/fakenodo":
+        return f"{host.rstrip('/')}/fakenodo/api/records/{deposition_id}"
+    if prefix.endswith("/fakenodo"):
+        return f"{origin}{prefix}/api/records/{deposition_id}"
+    return f"{origin}{prefix}/records/{deposition_id}"
 
 
 def test_connection_check_answers_anonymous_callers_with_a_success_flag():
@@ -105,7 +110,7 @@ def test_synchronized_dataset_links_back_to_its_own_zenodo_record():
         for doi, deposition_id in SEEDED_RECORDS.items():
             driver.get(f"{host}/doi/{doi}/")
 
-            expected = _record_url(deposition_id)
+            expected = _record_url(host, deposition_id)
             link = WebDriverWait(driver, 15).until(
                 EC.presence_of_element_located((By.CSS_SELECTOR, f'a[href="{expected}"]')),
             )
@@ -114,7 +119,7 @@ def test_synchronized_dataset_links_back_to_its_own_zenodo_record():
             assert link.get_attribute("target") == "_blank"
             # The page must not advertise a record belonging to another dataset.
             for other_id in set(SEEDED_RECORDS.values()) - {deposition_id}:
-                assert not driver.find_elements(By.CSS_SELECTOR, f'a[href="{_record_url(other_id)}"]')
+                assert not driver.find_elements(By.CSS_SELECTOR, f'a[href="{_record_url(host, other_id)}"]')
     finally:
         close_driver(driver)
 
@@ -127,7 +132,7 @@ def test_dataset_page_labels_the_zenodo_record_row():
         driver.get(f"{host}/doi/{doi}/")
 
         link = WebDriverWait(driver, 15).until(
-            EC.presence_of_element_located((By.CSS_SELECTOR, f'a[href="{_record_url(deposition_id)}"]')),
+            EC.presence_of_element_located((By.CSS_SELECTOR, f'a[href="{_record_url(host, deposition_id)}"]')),
         )
         row = link.find_element(By.XPATH, "ancestor::div[contains(@class, 'row')][1]")
 
