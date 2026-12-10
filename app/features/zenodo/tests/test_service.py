@@ -350,13 +350,14 @@ def test_get_doi_is_none_when_the_deposition_has_no_doi(test_app):
 # --------------------------------------------------------------------------
 
 
-def test_full_connection_creates_uploads_and_deletes_the_deposition(test_app, tmp_path, monkeypatch):
+@pytest.mark.parametrize("delete_status", [201, 204])
+def test_full_connection_creates_uploads_and_deletes_the_deposition(test_app, tmp_path, monkeypatch, delete_status):
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
     with test_app.app_context():
         service = ZenodoService()
         with patch("app.features.zenodo.services.requests") as requests_mock:
             requests_mock.post.side_effect = [_response(201, {"id": 55}), _response(201, {"id": 1})]
-            requests_mock.delete.return_value = _response(204)
+            requests_mock.delete.return_value = _response(delete_status)
             response = service.test_full_connection()
 
         assert response.get_json() == {"success": True, "messages": []}

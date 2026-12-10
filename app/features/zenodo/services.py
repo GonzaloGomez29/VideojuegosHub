@@ -13,6 +13,7 @@ from app.features.dataset.models import DataSet
 from app.features.featuremodel.models import FeatureModel
 from app.features.hubfile.models import Hubfile
 from app.features.zenodo.repositories import ZenodoRepository
+from app.features.zenodo.urls import DEPOSITIONS_PATH, get_api_base, is_fakenodo
 
 logger = logging.getLogger(__name__)
 
@@ -22,25 +23,21 @@ load_dotenv()
 class ZenodoService(BaseService):
 
     def get_zenodo_url(self):
-
-        FLASK_ENV = os.getenv("FLASK_ENV", "development")
-
-        if FLASK_ENV == "production":
-            default_url = "https://zenodo.org/api/deposit/depositions"
-        else:
-            default_url = "https://sandbox.zenodo.org/api/deposit/depositions"
-
-        return os.getenv("ZENODO_API_URL", default_url)
+        api_base = get_api_base()
+        path = api_base.path if is_fakenodo(api_base) else api_base.path + DEPOSITIONS_PATH
+        return api_base._replace(path=path).geturl()
 
     def get_zenodo_access_token(self):
-        return os.getenv("ZENODO_ACCESS_TOKEN")
+        return os.getenv("ZENODO_ACCESS_TOKEN", "").strip() or None
 
     def __init__(self):
         super().__init__(ZenodoRepository())
         self.ZENODO_ACCESS_TOKEN = self.get_zenodo_access_token()
         self.ZENODO_API_URL = self.get_zenodo_url()
         self.headers = {"Content-Type": "application/json"}
-        self.params = {"access_token": self.ZENODO_ACCESS_TOKEN}
+        self.params = {}
+        if self.ZENODO_ACCESS_TOKEN and not is_fakenodo(get_api_base()):
+            self.params["access_token"] = self.ZENODO_ACCESS_TOKEN
 
     def test_connection(self) -> bool:
         """
@@ -112,7 +109,7 @@ class ZenodoService(BaseService):
             # Step 3: Delete the deposition
             response = requests.delete(f"{self.ZENODO_API_URL}/{deposition_id}", params=self.params)
 
-            if response.status_code != 204:
+            if response.status_code not in (201, 204):
                 messages.append(f"Failed to delete test deposition on Zenodo. Response code: {response.status_code}")
                 success = False
         finally:
