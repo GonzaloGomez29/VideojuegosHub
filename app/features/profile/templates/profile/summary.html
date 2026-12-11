@@ -31,6 +31,10 @@
                 <a class="btn btn-sm btn-outline-primary float-end" href="{{ url_for('auth.two_factor_settings') }}"
                    id="manage-two-factor">Manage</a>
             </div>
+            <div class="card-footer d-flex gap-2 flex-wrap">
+                <a class="btn btn-sm btn-outline-primary" href="{{ url_for('auth.active_sessions') }}">Active sessions</a>
+                <a class="btn btn-sm btn-outline-primary" href="{{ url_for('auth.change_password') }}">Change password</a>
+            </div>
             
         </div>
 

@@ -85,7 +85,7 @@ def test_login_with_recovery_code_works_once(two_factor_account):
     post_password(client)
     client.post("/login/two-factor", data={"code": codes[0]})
     assert is_logged_in(client)
-    client.get("/logout")
+    client.post("/logout")
 
     post_password(client)
     client.post("/login/two-factor", data={"code": codes[0]})

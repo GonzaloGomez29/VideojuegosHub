@@ -29,7 +29,7 @@ def test_signup_then_login_round_trip(test_client):
     assert signup.status_code in (302, 303)
 
     # Logout to clear the session, then log back in with the new credentials.
-    test_client.get("/logout", follow_redirects=False)
+    test_client.post("/logout", follow_redirects=False)
     login = test_client.post(
         "/login",
         data={"email": "carol@example.com", "password": "carolpass"},
