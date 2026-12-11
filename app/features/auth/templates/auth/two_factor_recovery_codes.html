@@ -1,0 +1,45 @@
+{% extends "base_template.html" %}
+
+{% block title %}Recovery codes{% endblock %}
+
+{% block content %}
+
+<h1 class="h3 mb-3">Your recovery codes</h1>
+
+<div class="row">
+    <div class="col-12 col-lg-8">
+        <div class="alert alert-success" role="alert">
+            <div class="alert-message">Two-factor authentication is now enabled.</div>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <p><strong>Save these codes somewhere safe. They will not be shown again.</strong></p>
+                <p>If you lose your phone, each code lets you log in once instead of the code from the app.</p>
+
+                <ul class="list-unstyled row" id="recovery-codes" style="font-family: monospace; font-size: 1.15em;">
+                    {% for code in codes %}
+                    <li class="col-6 mb-1">{{ code }}</li>
+                    {% endfor %}
+                </ul>
+
+                <button type="button" class="btn btn-outline-secondary" id="copy-recovery-codes"
+                        data-codes="{{ codes | join('\n') }}">Copy</button>
+                <a class="btn btn-primary" href="{{ url_for('auth.two_factor_settings') }}">I have saved them</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.getElementById("copy-recovery-codes").addEventListener("click", function (event) {
+        const button = event.currentTarget;
+        navigator.clipboard.writeText(button.dataset.codes).then(function () {
+            button.textContent = "Copied";
+        });
+    });
+</script>
+{% endblock %}

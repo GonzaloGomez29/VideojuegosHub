@@ -1,0 +1,41 @@
+{% extends "base_template.html" %}
+
+{% block title %}Enable two-factor authentication{% endblock %}
+
+{% block content %}
+
+<h1 class="h3 mb-3">Enable two-factor authentication</h1>
+
+{% include "auth/_flash.html" %}
+
+<div class="row">
+    <div class="col-12 col-lg-8">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">1. Scan this QR code</h5>
+                <p>Use Google Authenticator or any other TOTP app (Authy, Microsoft Authenticator, FreeOTP…).</p>
+                <img src="{{ qr_code }}" alt="QR code to set up two-factor authentication"
+                     id="two-factor-qr" width="220" height="220" style="background: white;">
+
+                <p class="mt-3 mb-1">Can't scan it? Enter this key manually:</p>
+                <code id="two-factor-secret" style="font-size: 1.1em; letter-spacing: 1px;">{{ secret }}</code>
+
+                <h5 class="card-title mt-4">2. Enter the code the app shows</h5>
+                <form method="post" action="{{ url_for('auth.two_factor_setup') }}" novalidate>
+                    {{ form.hidden_tag() }}
+                    <div class="mb-3" style="max-width: 280px;">
+                        {{ form.code.label(class="form-label") }}
+                        {{ form.code(class="form-control", placeholder="123456") }}
+                    </div>
+                    {{ form.submit(class="btn btn-primary", value="Enable two-factor authentication") }}
+                    <a class="btn btn-link" href="{{ url_for('auth.two_factor_settings') }}">Cancel</a>
+                    {% if error %}
+                    <div class="mt-3"><span style="color: red;" id="two-factor-error">{{ error }}</span></div>
+                    {% endif %}
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
