@@ -1,6 +1,6 @@
 import os
 
-from flask_login import current_user, login_user
+from flask_login import current_user
 from splent_framework.configuration.configuration import uploads_folder_name
 from splent_framework.services.BaseService import BaseService
 
@@ -15,17 +15,17 @@ class AuthenticationService(BaseService):
         super().__init__(UserRepository())
         self.user_profile_repository = UserProfileRepository()
 
-    def login(self, email, password, remember=True):
-        user = self.repository.get_by_email(email)
+    def authenticate(self, email, password, *, lock=False) -> User | None:
+        """Check the password only. Does not open a session."""
+        user = self.repository.get_by_email(email, lock=lock)
         if user is not None and user.check_password(password):
-            login_user(user, remember=remember)
-            return True
-        return False
+            return user
+        return None
 
     def is_email_available(self, email: str) -> bool:
         return self.repository.get_by_email(email) is None
 
-    def create_with_profile(self, **kwargs):
+    def create_with_profile(self, *, commit: bool = True, **kwargs):
         try:
             email = kwargs.pop("email", None)
             password = kwargs.pop("password", None)
@@ -50,8 +50,9 @@ class AuthenticationService(BaseService):
 
             user = self.create(commit=False, **user_data)
             profile_data["user_id"] = user.id
-            self.user_profile_repository.create(**profile_data)
-            self.repository.session.commit()
+            self.user_profile_repository.create(commit=False, **profile_data)
+            if commit:
+                self.repository.session.commit()
         except Exception as exc:
             self.repository.session.rollback()
             raise exc

@@ -17,9 +17,8 @@ def init_feature(app: Flask) -> None:
     login_manager = LoginManager()
     login_manager.init_app(app)
     login_manager.login_view = "auth.login"
+    login_manager.id_attribute = "get_login_id"
 
-    @login_manager.user_loader
-    def load_user(user_id):
-        from app.features.auth.models import User
+    from app.features.auth.sessions import ActiveSessionService
 
-        return User.query.get(int(user_id))
+    login_manager.user_loader(ActiveSessionService().load_user)

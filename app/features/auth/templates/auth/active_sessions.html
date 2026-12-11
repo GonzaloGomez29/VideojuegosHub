@@ -1,0 +1,57 @@
+{% extends "base_template.html" %}
+{% block title %}Active sessions{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-3">Active sessions</h1>
+{% include "auth/_flash.html" %}
+
+<div class="card shadow-sm mb-3">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th scope="col">Device</th>
+                    <th scope="col">Browser</th>
+                    <th scope="col">IP address</th>
+                    <th scope="col">Signed in (UTC)</th>
+                    <th scope="col">Last active (UTC)</th>
+                    <th scope="col">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in sessions %}
+                <tr>
+                    <td>{{ item.device }}</td>
+                    <td>{{ item.browser }}</td>
+                    <td>{{ item.ip_address or 'Unavailable' }}</td>
+                    <td>{{ item.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td>{{ item.last_seen_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td>
+                        {% if item.id == current_session_id %}
+                        <span class="badge bg-primary">Current session</span>
+                        {% else %}
+                        <form action="{{ url_for('auth.close_session', session_id=item.id) }}" method="post">
+                            {% if form.csrf_token is defined %}{{ form.csrf_token(id=false) }}{% endif %}
+                            <button class="btn btn-sm btn-outline-danger" type="submit"
+                                    aria-label="Close session on {{ item.browser }} ({{ item.device }})">Close</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+<p class="small text-secondary">If you connect through a proxy, the IP address shown may belong to that proxy.</p>
+
+{% if sessions|length > 1 %}
+<form action="{{ url_for('auth.close_other_sessions') }}" method="post">
+    {{ form.hidden_tag() }}
+    <button class="btn btn-outline-danger" type="submit">Close all other sessions</button>
+</form>
+{% else %}
+<p class="text-secondary">There are no other active sessions.</p>
+{% endif %}
+<a class="btn btn-link px-0 mt-2" href="{{ url_for('profile.my_profile') }}">Back to profile</a>
+{% endblock %}

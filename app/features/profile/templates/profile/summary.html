@@ -23,6 +23,18 @@
                 <p class="card-text h5"><i class="fa fa-envelope"></i> <strong>Email:</strong> {{user.email}}</p>
                 <p class="card-text h5"><i class="fa fa-database"></i> <strong>Uploaded datasets:</strong> {{ total_datasets }} datasets</p>
             </div>
+            <div class="card-footer">
+                <span class="h5" id="profile-two-factor-status">
+                    <i class="fa fa-shield"></i> <strong>Two-factor authentication:</strong>
+                    {{ 'enabled' if user.two_factor_enabled else 'disabled' }}
+                </span>
+                <a class="btn btn-sm btn-outline-primary float-end" href="{{ url_for('auth.two_factor_settings') }}"
+                   id="manage-two-factor">Manage</a>
+            </div>
+            <div class="card-footer d-flex gap-2 flex-wrap">
+                <a class="btn btn-sm btn-outline-primary" href="{{ url_for('auth.active_sessions') }}">Active sessions</a>
+                <a class="btn btn-sm btn-outline-primary" href="{{ url_for('auth.change_password') }}">Change password</a>
+            </div>
             
         </div>
 
