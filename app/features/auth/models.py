@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 
+from flask import g
 from flask_login import UserMixin
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -39,6 +40,9 @@ class User(db.Model, UserMixin):
     def get_id(self):
         return f"{self.id}:{self.session_version or 0}"
 
+    def get_login_id(self):
+        return f"{self.get_id()}:{g.login_token}"
+
     def temp_folder(self) -> str:
         from app.features.auth.services import AuthenticationService
 
@@ -56,3 +60,19 @@ class RecoveryCode(db.Model):
 
     def __repr__(self):
         return f"<RecoveryCode user={self.user_id} used={self.used_at is not None}>"
+
+
+class ActiveSession(db.Model):
+    __tablename__ = "active_session"
+    __table_args__ = (db.Index("ix_active_session_user_version_expiry", "user_id", "session_version", "expires_at"),)
+
+    id = db.Column(db.String(32), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    session_version = db.Column(db.Integer, nullable=False)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    browser = db.Column(db.String(40), nullable=False)
+    device = db.Column(db.String(40), nullable=False)
+    ip_address = db.Column(db.String(45), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False)
+    last_seen_at = db.Column(db.DateTime, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)

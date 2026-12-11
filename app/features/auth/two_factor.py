@@ -53,7 +53,7 @@ class TwoFactorService:
         image.save(buffer)
         return "data:image/svg+xml;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
-    def enable(self, user: User, secret: str, code: str) -> list[str] | None:
+    def enable(self, user: User, secret: str, code: str, *, commit: bool = True) -> list[str] | None:
         """Turn 2FA on if *code* is valid for *secret*.
 
         Returns the new recovery codes in plain text (the only time they are
@@ -65,10 +65,11 @@ class TwoFactorService:
         user.two_factor_enabled = True
         user.session_version = (user.session_version or 0) + 1
         codes = self._replace_recovery_codes(user)
-        db.session.commit()
+        if commit:
+            db.session.commit()
         return codes
 
-    def disable(self, user: User, code: str) -> bool:
+    def disable(self, user: User, code: str, *, commit: bool = True) -> bool:
         """Turn 2FA off, if *code* is a current TOTP code or an unused recovery code."""
         if not user.two_factor_enabled or not self.verify(user, code, commit=False):
             db.session.rollback()
@@ -77,7 +78,8 @@ class TwoFactorService:
         user.totp_secret = None
         user.session_version = (user.session_version or 0) + 1
         self.recovery_codes.delete_for_user(user.id)
-        db.session.commit()
+        if commit:
+            db.session.commit()
         return True
 
     # --------------------------------------------------------- verifying --

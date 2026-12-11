@@ -19,9 +19,15 @@ class AuthBehavior(TaskSet):
         self.logout()
 
     def logout(self):
-        response = self.client.get("/logout", name="/logout")
+        response = self.client.get("/logout", name="/logout [GET]", allow_redirects=False)
+        if response.is_redirect:
+            return  # Already anonymous.
         if response.status_code != 200:
             print(f"Logout failed: {response.status_code}")
+            return
+        csrf_token = self.csrf_token_from(response)
+        if csrf_token is not None:
+            self.client.post("/logout", name="/logout [POST]", data={"csrf_token": csrf_token})
 
     def csrf_token_from(self, response):
         try:
